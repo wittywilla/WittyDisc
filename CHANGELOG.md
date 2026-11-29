@@ -3,6 +3,14 @@
 What changed in WittyDisc, newest first. What changed before it had a repository of its own is in the
 [WittyMediaServer changelog](https://github.com/wittywilla/WittyMediaServer/blob/master/CHANGELOG.md).
 
+## Unreleased (0.9 line)
+
+- **The old "show the remote for discs" switch is moved once into the viewing settings** and then deleted: a browser that had it on keeps the remote on for every video, unless a remote was already chosen in the viewing settings (#24).
+
+## Developer notes for the 0.9 line
+
+- `oldRemote.ts` moves `wms.remote.dvd` into `wms.view` (`remote: true`) the first time a disc player opens, then removes it; `oldRemote.test.mjs` covers it. Both go in 0.9.1, as the plan says for every one-time move of saved data. `useViewPrefs` is no longer given a default for the remote.
+
 ## 0.3.6
 
 - **Updated dependencies:** react-router-dom from 7.18.5 to 7.18.6; actions/setup-go from 7.0.0 to 7.1.0; esbuild from 0.27.7 to 0.28.2.

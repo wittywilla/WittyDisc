@@ -21,6 +21,7 @@ import { getTvMode } from '@wms/app/tvmode/mode'
 import { useDiscRemote } from './discTarget'
 import { discPath } from './paths'
 import { gapAhead, stallStep } from './stall'
+import { moveOldRemote } from './oldRemote'
 import { PlayOnButton } from '@wms/app/remote/PlayOnButton'
 
 // TV mode (the server marks it on <html>) names the remote's buttons, never a computer's keys: TV-MODE.md.
@@ -38,14 +39,11 @@ type Props = {
 type Rect = { left: number; top: number; width: number; height: number }
 type PickKind = 'audio' | 'subtitle' | 'angle'
 
-// Legacy setting from before the viewing-settings menu: whether the remote was
-// shown for discs.
-const legacyRemote = () => { try { return localStorage.getItem('wms.remote.dvd') === '1' } catch { return false } }
-
 export default function DvdPlayer({ item, mode, ttn, chapter, startAt, insert, menu: openMenu, menuVts, episode, angle }: Props) {
   const chrome = usePlayerChrome()
   const mini = chrome.mini
-  const view = useViewPrefs(item.id, legacyRemote())
+  useState(moveOldRemote) // once, before the viewing settings are read
+  const view = useViewPrefs(item.id)
   const prefs = view.prefs
   const root = useIdle(prefs.hideAfter * 1000, [mini])
   const stage = useRef<HTMLDivElement | null>(null)
