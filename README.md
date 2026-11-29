@@ -10,7 +10,7 @@ Reads DVD and Blu-ray disc images without mounting them, and plays them in [Witt
 
 ![A shelf of disc images](docs/images/discs.webp)
 
-<sub>Disc images on a shelf in WittyMediaServer. From a test server. The server's [credits list](https://github.com/wittywilla/WittyMediaServer/blob/master/docs/images/CREDITS.md) names everything shown.</sub>
+<sub>Disc images on a shelf in WittyMediaServer. From a test server. The server's [credits list](https://github.com/wittywilla/WittyMediaServer/blob/v0.9.0-alpha/docs/images/CREDITS.md) names everything shown.</sub>
 
 <!-- /pictures -->
 
@@ -35,9 +35,9 @@ WittyDisc is a module of WittyMediaServer, in two halves. The web part is a modu
 
 ## How to get it
 
-There's nothing to add by hand. Add WittyDVD or WittyBluray from the module store inside WittyMediaServer, **Settings → Modules → Browse the store → Add**, and WittyDisc comes first.
+There's nothing to add by hand. Add WittyDVD or WittyBluray from the module store inside WittyMediaServer, **Settings → Module store → Browse → Install**, and WittyDisc comes first.
 
-This version is for module API 6, on WittyMediaServer 0.9.0-alpha through 0.9.x (`minServer` and `maxServer` in [module.json](module.json)). A server takes modules made for its own series only, so older servers can't use it.
+This version is for module API 6, on WittyMediaServer 0.9.0-alpha through 0.9.x (`minServer` and `maxServer` in [module.json](module.json)). A server takes modules made for its own series only, so servers 0.8.x keep the 0.3.x line.
 
 For a Go program:
 
@@ -58,7 +58,7 @@ It's plain Go, and CI builds it for Windows, macOS, Linux and FreeBSD. Its tests
 What CI runs, the Go half:
 
 ```bash
-go run github.com/wittywilla/wittymodule/cmd/wittymodule@v0.5.4 check .
+go run github.com/wittywilla/wittymodule/cmd/wittymodule@v0.6.0 check .
 go vet ./...
 go test ./... -count=1
 ```
@@ -78,7 +78,7 @@ npm run build:bundle
 | `ReadFile(path, max)` | A whole file, with a size cap |
 | `Reader(file)` | An `io.ReaderAt` over a file's ranges |
 
-**Working on a Mac?** Start with WittyMediaServer's [MAC-START-HERE.md](https://github.com/wittywilla/WittyMediaServer/blob/v0.8.1-alpha/MAC-START-HERE.md): what to install, what to clone, and every Mac task in order: this module's is item 7.1 (wittywilla/WittyMediaServer#571).
+**Working on a Mac?** Start with WittyMediaServer's [MAC-START-HERE.md](https://github.com/wittywilla/WittyMediaServer/blob/v0.9.0-alpha/MAC-START-HERE.md): what to install, what to clone, and every Mac task in order: this module's is item 7.1 (wittywilla/WittyMediaServer#571).
 
 ## Licence
 
