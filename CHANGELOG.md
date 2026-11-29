@@ -5,11 +5,11 @@ What changed in WittyDisc, newest first. What changed before it had a repository
 
 ## Unreleased (0.9 line)
 
-- **The old "show the remote for discs" switch is moved once into the viewing settings** and then deleted: a browser that had it on keeps the remote on for every video, unless a remote was already chosen in the viewing settings (#24).
+- **The old "show the remote for discs" switch is gone** (#24). Whether the remote shows is the viewing settings' choice, the same for every video; a browser that had only the old switch on shows the remote again once it is turned on there.
 
 ## Developer notes for the 0.9 line
 
-- `oldRemote.ts` moves `wms.remote.dvd` into `wms.view` (`remote: true`) the first time a disc player opens, then removes it; `oldRemote.test.mjs` covers it. Both go in 0.9.1, as the plan says for every one-time move of saved data. `useViewPrefs` is no longer given a default for the remote.
+- `DvdPlayer` no longer reads `wms.remote.dvd` and gives `useViewPrefs` no default for the remote. 0.9.0 keeps nothing for settings from before it, so the old key is not moved either.
 
 ## 0.3.6
 

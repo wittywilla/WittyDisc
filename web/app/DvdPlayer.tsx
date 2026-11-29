@@ -21,7 +21,6 @@ import { getTvMode } from '@wms/app/tvmode/mode'
 import { useDiscRemote } from './discTarget'
 import { discPath } from './paths'
 import { gapAhead, stallStep } from './stall'
-import { moveOldRemote } from './oldRemote'
 import { PlayOnButton } from '@wms/app/remote/PlayOnButton'
 
 // TV mode (the server marks it on <html>) names the remote's buttons, never a computer's keys: TV-MODE.md.
@@ -42,7 +41,6 @@ type PickKind = 'audio' | 'subtitle' | 'angle'
 export default function DvdPlayer({ item, mode, ttn, chapter, startAt, insert, menu: openMenu, menuVts, episode, angle }: Props) {
   const chrome = usePlayerChrome()
   const mini = chrome.mini
-  useState(moveOldRemote) // once, before the viewing settings are read
   const view = useViewPrefs(item.id)
   const prefs = view.prefs
   const root = useIdle(prefs.hideAfter * 1000, [mini])
