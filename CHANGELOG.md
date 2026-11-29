@@ -3,11 +3,17 @@
 What changed in WittyDisc, newest first. What changed before it had a repository of its own is in the
 [WittyMediaServer changelog](https://github.com/wittywilla/WittyMediaServer/blob/master/CHANGELOG.md).
 
-## Unreleased (0.9 line)
+## 0.4.0
+
+### What's new
+
+- **Made for WittyMediaServer 0.9.** Module API 6, built with WittyModule 0.6.0, for servers 0.9.0-alpha to 0.9.x. Servers 0.8.x keep the 0.3.x line.
+
+### Changed and fixed
 
 - **The old "show the remote for discs" switch is gone** (#24). Whether the remote shows is the viewing settings' choice, the same for every video; a browser that had only the old switch on shows the remote again once it is turned on there.
 
-## Developer notes for the 0.9 line
+### Developer notes
 
 - `DvdPlayer` no longer reads `wms.remote.dvd` and gives `useViewPrefs` no default for the remote. 0.9.0 keeps nothing for settings from before it, so the old key is not moved either.
 

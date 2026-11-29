@@ -31,13 +31,13 @@ The `session` package is the contract between a player and a disc engine's modul
 
 ## How it fits
 
-WittyDisc is a module of WittyMediaServer, in two halves. The web part is a module of its own in the store (a `web` module, built for module API 5), and a core one: [WittyDVD](https://github.com/wittywilla/WittyDVD) and [WittyBluray](https://github.com/wittywilla/WittyBluray) name it in `requires`, so a server adds it before either of them, and as a core module it can't be taken off a server. The Go library reaches a server inside those two modules. The disc sessions the player opens, the streams and the refusal of encrypted discs stay with the server.
+WittyDisc is a module of WittyMediaServer, in two halves. The web part is a module of its own in the store (a `web` module, built for module API 6), and a core one: [WittyDVD](https://github.com/wittywilla/WittyDVD) and [WittyBluray](https://github.com/wittywilla/WittyBluray) name it in `requires`, so a server adds it before either of them, and as a core module it can't be taken off a server. The Go library reaches a server inside those two modules. The disc sessions the player opens, the streams and the refusal of encrypted discs stay with the server.
 
 ## How to get it
 
 There's nothing to add by hand. Add WittyDVD or WittyBluray from the module store inside WittyMediaServer, **Settings → Modules → Browse the store → Add**, and WittyDisc comes first.
 
-This version is for module API 5, on WittyMediaServer 0.8.0-alpha through 0.8.x (`minServer` and `maxServer` in [module.json](module.json)). A server takes module API 5 only, so nothing older works.
+This version is for module API 6, on WittyMediaServer 0.9.0-alpha through 0.9.x (`minServer` and `maxServer` in [module.json](module.json)). A server takes modules made for its own series only, so older servers can't use it.
 
 For a Go program:
 
@@ -84,12 +84,13 @@ npm run build:bundle
 
 GNU Affero General Public License v3.0 (or later): see [LICENSE](LICENSE) and [NOTICE](NOTICE). If you redistribute it or build on it, please keep the NOTICE attribution.
 
+
 <!-- module-kit -->
 ## Releasing
 
 A version tag builds the bundle for the browser, signs the checksum list, and publishes a release that servers can install.
 
-Versions move in small steps as work lands. `go run github.com/wittywilla/wittymodule/cmd/wittymodule@v0.5.4 bump .` raises it
+Versions move in small steps as work lands. `go run github.com/wittywilla/wittymodule/cmd/wittymodule@v0.6.0 bump .` raises it
 everywhere it is written (add `-part minor` for a bigger step). A bump isn't a release: nothing is
 tagged or published until you tag it. CI fails when code changed since the last tag and the version
 didn't, because tags never move.
