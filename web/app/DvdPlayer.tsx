@@ -38,14 +38,10 @@ type Props = {
 type Rect = { left: number; top: number; width: number; height: number }
 type PickKind = 'audio' | 'subtitle' | 'angle'
 
-// Legacy setting from before the viewing-settings menu: whether the remote was
-// shown for discs.
-const legacyRemote = () => { try { return localStorage.getItem('wms.remote.dvd') === '1' } catch { return false } }
-
 export default function DvdPlayer({ item, mode, ttn, chapter, startAt, insert, menu: openMenu, menuVts, episode, angle }: Props) {
   const chrome = usePlayerChrome()
   const mini = chrome.mini
-  const view = useViewPrefs(item.id, legacyRemote())
+  const view = useViewPrefs(item.id)
   const prefs = view.prefs
   const root = useIdle(prefs.hideAfter * 1000, [mini])
   const stage = useRef<HTMLDivElement | null>(null)
