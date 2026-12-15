@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
-// Where a disc's own routes are: WittyDVD's for a DVD, WittyBluray's for a Blu-ray (module API 5).
+// Where a disc's own routes are: WittyDVD's for a DVD, WittyBluray's for a Blu-ray (module API 6).
 // The disc sessions the player opens (/dvd/...) stay the server's.
 import { isBluray, type Item } from '@wms/app/api'
 

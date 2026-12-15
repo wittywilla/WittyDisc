@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 //
-// WittyDisc's screens in WittyMediaServer's web app (module API 5; integration.json says what it
+// WittyDisc's screens in WittyMediaServer's web app (module API 6; integration.json says what it
 // claims): the one disc player WittyDVD and WittyBluray share (players: disc), with the disc's own
 // menus, its remote and another device steering it; Settings, DVDs and Blu-rays; and an
 // administrator's tools for one disc in a title's "Manage this title" menu (Disc settings, Name
