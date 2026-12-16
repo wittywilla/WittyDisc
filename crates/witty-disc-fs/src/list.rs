@@ -62,10 +62,10 @@ fn common_root(files: &[Listed]) -> String {
         let p = f.path.replace('\\', "/");
         let up = p.to_uppercase();
         for marker in ["VIDEO_TS/", "BDMV/"] {
-            if let Some(i) = up.find(marker) {
-                if i == 0 || up.as_bytes()[i - 1] == b'/' {
-                    return p[..i].to_string();
-                }
+            if let Some(i) = up.find(marker)
+                && (i == 0 || up.as_bytes()[i - 1] == b'/')
+            {
+                return p[..i].to_string();
             }
         }
     }
@@ -98,15 +98,15 @@ impl DiscFs for ListFs {
 
 /// A disc from served files: one image file is read as an image, anything else as a folder.
 pub fn from_listed(label: &str, files: Vec<Listed>) -> io::Result<Box<dyn DiscFs>> {
-    if let [one] = files.as_slice() {
-        if is_image_name(&one.path) {
-            let size = u64::try_from(one.size).unwrap_or(0);
-            return Ok(Box::new(ImageFs::from_image(
-                &one.path,
-                Shared(one.reader.clone()),
-                size,
-            )?));
-        }
+    if let [one] = files.as_slice()
+        && is_image_name(&one.path)
+    {
+        let size = u64::try_from(one.size).unwrap_or(0);
+        return Ok(Box::new(ImageFs::from_image(
+            &one.path,
+            Shared(one.reader.clone()),
+            size,
+        )?));
     }
     Ok(Box::new(ListFs::new(label, files)))
 }
