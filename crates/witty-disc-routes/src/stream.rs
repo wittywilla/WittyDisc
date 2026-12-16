@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 WittyWilla and contributors
+
+//! Where the apps play a presentation's picture and sound.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use serde::Serialize;
+use witty::{Cx, Problem};
+use witty_disc_session::{Media, Presentation};
+
+use crate::manager::Entry;
+
+/// A stream the apps play.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Stream {
+    /// Where, relative to the server.
+    pub url: String,
+    /// The media's token: the same token is the same stream, so a player that has it only seeks.
+    pub token: String,
+}
+
+/// What the stream should be, besides its bytes.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StreamOptions {
+    /// The audio stream id or PID, 0 for none.
+    pub audio: i64,
+    /// Plays whichever audio stream comes first (DVD menus).
+    pub audio_first: bool,
+    /// Only the front channels (karaoke without vocals).
+    pub front_only: bool,
+    /// The camera angle.
+    pub angle: i64,
+    /// Interlaced video shown without combing.
+    pub deinterlace: bool,
+    /// `4:3` or `16:9`.
+    pub aspect: String,
+    /// Cheaper deinterlacing and encoder settings.
+    pub low_power: bool,
+    /// Seconds into the media to begin.
+    pub start: f64,
+}
+
+/// The answer of a [`Streamer`].
+pub type Started<'a> = Pin<Box<dyn Future<Output = Result<Stream, Problem>> + Send + 'a>>;
+
+/// Makes a title's bytes into a stream for the apps. The host does it (`transcode` with the media's byte ranges,
+/// checked against the item's files and refused if scrambled); tests use their own.
+pub trait Streamer: Send + Sync {
+    /// Starts a stream of `media` from `item`'s files, for the person who asked.
+    fn stream<'a>(
+        &'a self,
+        cx: &'a Cx,
+        item: &'a str,
+        media: &'a Media,
+        opts: StreamOptions,
+    ) -> Started<'a>;
+}
+
+/// The options a presentation's media asks for.
+pub fn options(media: &Media, p: &Presentation, low_power: bool) -> StreamOptions {
+    StreamOptions {
+        audio: media.audio,
+        audio_first: media.audio_first,
+        front_only: media.front_only,
+        angle: p.title.as_ref().map_or(0, |t| t.angle),
+        deinterlace: media.deinterlace,
+        aspect: media.aspect.clone(),
+        low_power,
+        start: media.start_sec,
+    }
+}
+
+/// The stream for a presentation: none without a clip, the same as before when the token is.
+pub(crate) async fn for_presentation(
+    s: &dyn Streamer,
+    cx: &Cx,
+    e: &Arc<Entry>,
+    p: &Presentation,
+) -> Result<Option<Stream>, Problem> {
+    let Some(media) = p.media.as_ref().filter(|m| m.kind == "clip") else {
+        return Ok(None);
+    };
+    if let Some(have) = reuse(e, &media.token) {
+        return Ok(Some(have));
+    }
+    let st = s
+        .stream(cx, &e.item, media, options(media, p, e.prefs.low_power))
+        .await?;
+    if let Ok(mut kept) = e.stream.lock() {
+        *kept = Some((media.token.clone(), st.clone()));
+    }
+    Ok(Some(st))
+}
+
+pub(crate) fn reuse(e: &Entry, token: &str) -> Option<Stream> {
+    if token.is_empty() {
+        return None;
+    }
+    let kept = e.stream.lock().ok()?;
+    kept.as_ref()
+        .filter(|(t, _)| t == token)
+        .map(|(_, s)| s.clone())
+}

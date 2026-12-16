@@ -1,0 +1,397 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 WittyWilla and contributors
+
+//! The routes every app's disc player calls, served by a disc module (WittyDVD, WittyBluray) for its engine.
+//!
+//! A module gives [`Config`]: which item kinds are its discs, its engine's [`Opener`], how its settings become
+//! [`Prefs`], and how a title's bytes become a stream the apps can play. [`routes`] answers the rest: opening a
+//! disc for a person, the presentation, actions, menu pictures and sounds, subtitles, a Blu-ray's Java
+//! applications, and the limits on open discs. The contract is `contract/disc-playback.openapi.json`.
+//!
+//! Engines are synchronous and read slowly from a drive or the host, so each call runs on a blocking thread.
+//! Calls on one session wait for each other; different sessions don't.
+
+mod files;
+mod manager;
+mod stream;
+
+#[cfg(test)]
+mod tests;
+
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use witty::web::{Json, Path, Query, Router, delete, get, header, post};
+use witty::{Cx, Problem, host};
+use witty_disc_session::{Action, Info, Opener, Prefs, Presentation, Start, SubEvent};
+
+pub use files::{HostFiles, host_disc};
+pub use manager::{Discs, Limits};
+pub use stream::{Stream, StreamOptions, Streamer};
+
+/// What a disc module tells the routes.
+#[derive(Clone)]
+pub struct Config {
+    /// The module's id, for log lines.
+    pub module: &'static str,
+    /// The item kinds that are this module's discs, such as `dvd-iso` and `dvd-folder`.
+    pub kinds: &'static [&'static str],
+    /// Opens a disc with the module's engine.
+    pub opener: Opener,
+    /// The module's settings as a session's preferences (region, parental limits, languages, low power).
+    pub prefs: Arc<dyn Fn(&host::Settings) -> Prefs + Send + Sync>,
+    /// Makes a title's bytes into a stream for the apps.
+    pub streamer: Arc<dyn Streamer>,
+    /// The limits on open discs.
+    pub limits: Limits,
+}
+
+/// The body of an open call: how to start, and what this viewer asks over the module's settings.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenRequest {
+    /// How to start. Left out, the disc's own first play.
+    #[serde(default)]
+    pub start: Option<Start>,
+    /// Menu language for this viewer.
+    #[serde(default)]
+    pub menu_language: String,
+    /// Audio language for this viewer.
+    #[serde(default)]
+    pub audio_language: String,
+    /// Subtitle language for this viewer.
+    #[serde(default)]
+    pub subtitle_language: String,
+    /// The viewer's screen is wide. Left out, it is.
+    #[serde(default)]
+    pub wide: Option<bool>,
+    /// The camera angle remembered for this disc.
+    #[serde(default)]
+    pub angle: i64,
+}
+
+/// What most calls answer.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Answer {
+    /// The session.
+    pub session_id: String,
+    /// What to show.
+    pub presentation: Presentation,
+    /// Where the apps play the presentation's picture and sound, when it has any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stream: Option<Stream>,
+    /// The disc, with the answer to an open call.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub info: Option<Info>,
+}
+
+/// The routes, to give `witty::Module::routes` (merged with the module's own).
+pub fn routes(cfg: Config) -> Router {
+    let discs = Arc::new(Discs::new(cfg.limits));
+    let st = Arc::new(State { cfg, discs });
+    let s = |st: &Arc<State>| st.clone();
+    Router::new()
+        .route(
+            "/discs/{item}/sessions",
+            post({
+                let st = s(&st);
+                move |cx: Cx, Path(item): Path<String>, Json(b): Json<OpenRequest>| async move {
+                    st.open(cx, item, b).await
+                }
+            }),
+        )
+        .route(
+            "/sessions/{sid}",
+            get({
+                let st = s(&st);
+                move |cx: Cx, Path(sid): Path<String>| async move { st.current(cx, sid).await }
+            }),
+        )
+        .route(
+            "/sessions/{sid}",
+            delete({
+                let st = s(&st);
+                move |cx: Cx, Path(sid): Path<String>| async move { st.close(cx, sid).await }
+            }),
+        )
+        .route(
+            "/sessions/{sid}/action",
+            post({
+                let st = s(&st);
+                move |cx: Cx, Path(sid): Path<String>, Json(a): Json<Action>| async move {
+                    st.action(cx, sid, a).await
+                }
+            }),
+        )
+        .route(
+            "/sessions/{sid}/art/{art}/{kind}/{n}",
+            get({
+                let st = s(&st);
+                move |cx: Cx,
+                      Path((sid, art, kind, n)): Path<(String, i64, String, String)>,
+                      Query(q): Query<Frame>| async move {
+                    st.art(cx, sid, art, kind, n, q.f).await
+                }
+            }),
+        )
+        .route(
+            "/sessions/{sid}/sound/{id}",
+            get({
+                let st = s(&st);
+                move |cx: Cx, Path((sid, id)): Path<(String, String)>| async move {
+                    st.sound(cx, sid, id).await
+                }
+            }),
+        )
+        .route(
+            "/sessions/{sid}/subs",
+            get({
+                let st = s(&st);
+                move |cx: Cx, Path(sid): Path<String>, Query(q): Query<SubsQuery>| async move {
+                    st.subs(cx, sid, q).await
+                }
+            }),
+        )
+        .route(
+            "/sessions/{sid}/subpic/{key}",
+            get({
+                let st = s(&st);
+                move |cx: Cx, Path((sid, key)): Path<(String, String)>| async move {
+                    st.sub_pic(cx, sid, key).await
+                }
+            }),
+        )
+        .route(
+            "/sessions/{sid}/bdj",
+            get({
+                let st = s(&st);
+                move |cx: Cx, Path(sid): Path<String>, Query(q): Query<Since>| async move {
+                    st.bdj_poll(cx, sid, q.since).await
+                }
+            }),
+        )
+        .route(
+            "/sessions/{sid}/bdj/frame",
+            get({
+                let st = s(&st);
+                move |cx: Cx, Path(sid): Path<String>| async move { st.bdj_frame(cx, sid).await }
+            }),
+        )
+}
+
+#[derive(Deserialize)]
+struct Frame {
+    #[serde(default)]
+    f: i64,
+}
+
+/// A window of subtitles.
+#[derive(Debug, Deserialize)]
+pub struct SubsQuery {
+    /// The title.
+    #[serde(default)]
+    pub ttn: i64,
+    /// The subtitle stream.
+    #[serde(default)]
+    pub stream: i64,
+    /// From, in seconds.
+    #[serde(default)]
+    pub from: f64,
+    /// To, in seconds.
+    #[serde(default)]
+    pub to: f64,
+}
+
+#[derive(Deserialize)]
+struct Since {
+    #[serde(default)]
+    since: i64,
+}
+
+struct State {
+    cfg: Config,
+    discs: Arc<Discs>,
+}
+
+type Bytes = ([(header::HeaderName, &'static str); 2], Vec<u8>);
+
+fn blob(kind: &'static str, cache: &'static str, b: Vec<u8>) -> Bytes {
+    (
+        [(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, cache)],
+        b,
+    )
+}
+
+/// A number from a path part that may end in `.png` or `.wav`, as the apps' addresses do.
+fn number(s: &str) -> i64 {
+    s.split('.')
+        .next()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0)
+}
+
+fn person(cx: &Cx) -> i64 {
+    cx.person().map_or(0, |p| p.id)
+}
+
+impl State {
+    /// The person may still see the session's disc: someone with limits holding a session's id is checked against
+    /// what it plays, every time, as streams are.
+    async fn session(&self, cx: &Cx, sid: &str) -> Result<Arc<manager::Entry>, Problem> {
+        let e = self.discs.get(sid).ok_or_else(manager::expired)?;
+        if cx.host().get_item(&e.item).await.is_err() {
+            return Err(manager::expired());
+        }
+        Ok(e)
+    }
+
+    async fn open(&self, cx: Cx, item: String, b: OpenRequest) -> Result<Json<Answer>, Problem> {
+        let settings = cx.host().get_settings().await?;
+        let mut prefs = (self.cfg.prefs)(&settings);
+        let pick = |asked: String, set: &mut String| {
+            if !asked.is_empty() {
+                *set = asked;
+            }
+        };
+        pick(b.menu_language, &mut prefs.menu_language);
+        pick(b.audio_language, &mut prefs.audio_language);
+        pick(b.subtitle_language, &mut prefs.subtitle_language);
+        prefs.wide = b.wide.unwrap_or(true);
+        prefs.angle = b.angle;
+        let fs = host_disc(cx.host().clone(), &item, self.cfg.kinds).await?;
+        let start = b.start.unwrap_or(Start::Disc);
+        let (id, p, info) = self
+            .discs
+            .open(
+                person(&cx),
+                &item,
+                fs,
+                prefs,
+                start,
+                self.cfg.opener.clone(),
+            )
+            .await?;
+        let stream = self.stream(&cx, &id, &p).await?;
+        Ok(Json(Answer {
+            session_id: id,
+            presentation: p,
+            stream,
+            info: Some(info),
+        }))
+    }
+
+    async fn stream(
+        &self,
+        cx: &Cx,
+        sid: &str,
+        p: &Presentation,
+    ) -> Result<Option<Stream>, Problem> {
+        let Some(e) = self.discs.get(sid) else {
+            return Ok(None);
+        };
+        stream::for_presentation(self.cfg.streamer.as_ref(), cx, &e, p).await
+    }
+
+    async fn answer(&self, cx: &Cx, sid: String, p: Presentation) -> Result<Json<Answer>, Problem> {
+        let stream = self.stream(cx, &sid, &p).await?;
+        Ok(Json(Answer {
+            session_id: sid,
+            presentation: p,
+            stream,
+            info: None,
+        }))
+    }
+
+    async fn current(&self, cx: Cx, sid: String) -> Result<Json<Answer>, Problem> {
+        let e = self.session(&cx, &sid).await?;
+        let p = manager::run(&e, |s| s.current()).await?;
+        self.answer(&cx, sid, p).await
+    }
+
+    async fn action(&self, cx: Cx, sid: String, a: Action) -> Result<Json<Answer>, Problem> {
+        let e = self.session(&cx, &sid).await?;
+        let p = manager::run(&e, move |s| s.do_action(a)).await?;
+        self.answer(&cx, sid, p).await
+    }
+
+    async fn close(&self, cx: Cx, sid: String) -> Result<Json<serde_json::Value>, Problem> {
+        if self.session(&cx, &sid).await.is_ok() {
+            self.discs.close(&sid).await;
+        }
+        Ok(Json(serde_json::json!({ "ok": true })))
+    }
+
+    async fn art(
+        &self,
+        cx: Cx,
+        sid: String,
+        art: i64,
+        kind: String,
+        n: String,
+        f: i64,
+    ) -> Result<Bytes, Problem> {
+        if !matches!(kind.as_str(), "overlay" | "highlight" | "effect") {
+            return Err(Problem::new(404, "DISC404", "No such picture", kind));
+        }
+        let e = self.session(&cx, &sid).await?;
+        let n = number(&n);
+        let png = manager::run(&e, move |s| s.art(art, &kind, n, f)).await?;
+        png.map(|b| blob("image/png", "private, max-age=3600", b))
+            .ok_or_else(|| Problem::new(404, "DISC404", "No such picture", ""))
+    }
+
+    async fn sound(&self, cx: Cx, sid: String, id: String) -> Result<Bytes, Problem> {
+        let e = self.session(&cx, &sid).await?;
+        let id = number(&id);
+        let wav = manager::run(&e, move |s| s.sound(id)).await?;
+        wav.map(|b| blob("audio/wav", "private, max-age=3600", b))
+            .ok_or_else(|| Problem::new(404, "DISC404", "No such sound", ""))
+    }
+
+    async fn subs(
+        &self,
+        cx: Cx,
+        sid: String,
+        q: SubsQuery,
+    ) -> Result<Json<Vec<SubEvent>>, Problem> {
+        let e = self.session(&cx, &sid).await?;
+        let to = if q.to > q.from { q.to } else { q.from + 60.0 };
+        // A window is at most ten minutes: a player asks as it goes.
+        let to = to.min(q.from + 600.0);
+        let r = manager::run(&e, move |s| {
+            s.subtitles(q.ttn, q.stream, q.from, to)
+                .map_err(|e| e.to_string())
+        })
+        .await?;
+        r.map(Json)
+            .map_err(|e| Problem::new(500, "DISC500", "The subtitles couldn't be read", e))
+    }
+
+    async fn sub_pic(&self, cx: Cx, sid: String, key: String) -> Result<Bytes, Problem> {
+        let e = self.session(&cx, &sid).await?;
+        let key = key.trim_end_matches(".png").to_string();
+        let png = manager::run(&e, move |s| s.sub_pic(&key)).await?;
+        png.map(|b| blob("image/png", "private, max-age=3600", b))
+            .ok_or_else(|| Problem::new(404, "DISC404", "No such subtitle", ""))
+    }
+
+    async fn bdj_poll(
+        &self,
+        cx: Cx,
+        sid: String,
+        since: i64,
+    ) -> Result<Json<witty_disc_session::BdjPoll>, Problem> {
+        let e = self.session(&cx, &sid).await?;
+        Ok(Json(
+            manager::bdj_poll(&e, since, self.discs.limits().bdj_wait).await?,
+        ))
+    }
+
+    async fn bdj_frame(&self, cx: Cx, sid: String) -> Result<Bytes, Problem> {
+        let e = self.session(&cx, &sid).await?;
+        let png = manager::bdj_frame(&e).await?;
+        png.map(|b| blob("image/png", "no-store", b))
+            .ok_or_else(|| Problem::new(404, "DISC404", "No picture", ""))
+    }
+}
