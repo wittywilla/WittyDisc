@@ -4,20 +4,14 @@
 //! The contract between a player and a disc engine's module: what a player
 //! should show right now, which bytes to decode, what to draw over them and
 //! where the buttons are. WittyDVD and WittyBluray each implement it in their
-//! own player module, so either can be updated without the other or the player.
+//! engine crate, which both their module and WittyMediaPlayer use.
 //!
-//! It follows the same rules as WittyMediaServer's disc sessions, with one
-//! difference: nothing is transcoded. Where the server starts an HLS stream, a
-//! session hands the player a list of byte ranges to decode itself.
+//! A session hands a player byte ranges to decode itself. WittyMediaPlayer decodes them directly; a module's
+//! routes (`witty-disc-routes`) have the host transcode them for the apps.
 
-mod host;
 mod types;
 
 #[cfg(test)]
 mod tests;
 
-pub use host::{Host, HostError, OpenReply, Reply};
 pub use types::*;
-
-/// This module's manifest (`docs/MODULES.md`, "The manifest").
-pub const MANIFEST_JSON: &[u8] = include_bytes!("../../../module.json");

@@ -51,6 +51,48 @@ pub struct Presentation {
     /// Set when a disc's button froze or released the picture.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pause: Option<bool>,
+    /// Set while a Blu-ray's Java applications are on screen: their graphics lie over the video and the viewer's
+    /// keys go to them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bdj: Option<BdjView>,
+}
+
+/// Where a player follows a disc's Java applications.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BdjView {
+    /// Where the applications placed the video on a 1920 by 1080 frame: x, y, w, h. Empty is full screen.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub video: Vec<i64>,
+    /// The applications take a pointer, so a tap on the picture goes to them (action `pointer`).
+    #[serde(skip_serializing_if = "is_false")]
+    pub pointer: bool,
+}
+
+/// What a disc's Java applications did since a player last asked.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BdjPoll {
+    /// Counts changes: ask again with this as `since`.
+    pub change: i64,
+    /// A new picture of the applications' graphics is there (`bdj_frame`).
+    #[serde(skip_serializing_if = "is_false")]
+    pub frame: bool,
+    /// The presentation now, when the applications changed it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub presentation: Option<Presentation>,
+    /// Sounds to play, by id (`sound`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sounds: Vec<i64>,
+    /// Hold (true) or go on (false).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pause: Option<bool>,
+    /// Seek to this many seconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seek: Option<f64>,
+    /// The applications have ended.
+    #[serde(skip_serializing_if = "is_false")]
+    pub gone: bool,
 }
 
 /// The picture and sound of one presentation.
@@ -384,6 +426,69 @@ pub struct Prefs {
     /// The viewer's machine is a weak one.
     #[serde(rename = "lowPower")]
     pub low_power: bool,
+    /// The viewer's screen is wide (16 by 9).
+    pub wide: bool,
+    /// The camera angle remembered for this disc, 0 for the disc's own.
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub angle: i64,
+    /// The DVD player's region, 1 to 8; 0 plays each disc as its own region.
+    #[serde(rename = "dvdRegion", skip_serializing_if = "is_zero_i")]
+    pub dvd_region: i64,
+    /// The Blu-ray player's region: 1 (A), 2 (B) or 4 (C); 0 is A.
+    #[serde(rename = "blurayRegion", skip_serializing_if = "is_zero_i")]
+    pub bluray_region: i64,
+    /// The DVD parental level, 1 to 8; 0 is no limit.
+    #[serde(rename = "dvdParental", skip_serializing_if = "is_zero_i")]
+    pub dvd_parental: i64,
+    /// The viewer's age, as Blu-ray parental checks ask it; 0 is no limit.
+    #[serde(rename = "blurayAge", skip_serializing_if = "is_zero_i")]
+    pub bluray_age: i64,
+    /// The country, two letters.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub country: String,
+    /// Run a Blu-ray's Java applications.
+    #[serde(skip_serializing_if = "is_false")]
+    pub bdj: bool,
+}
+
+/// How to start a disc.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "camelCase")]
+pub enum Start {
+    /// The disc's own first play.
+    Disc,
+    /// A menu straight away: `root`, `title`, `audio`, `subpicture`, `angle` or `chapter`, of a title set (DVD).
+    Menu {
+        /// Which menu.
+        menu: String,
+        /// The title set, 0 for the disc's.
+        #[serde(default)]
+        vts: i64,
+    },
+    /// A title (or Blu-ray playlist) from a chapter; chapter 0 is the start.
+    Title {
+        /// The title or playlist.
+        ttn: i64,
+        /// The chapter.
+        #[serde(default)]
+        chapter: i64,
+    },
+    /// A place inside a title, such as an episode that starts mid-title.
+    From {
+        /// The title.
+        ttn: i64,
+        /// The chapter it falls in.
+        chapter: i64,
+        /// Seconds into the title.
+        sec: f64,
+    },
+    /// One play item of a Blu-ray playlist, such as an episode of a play-all playlist.
+    Item {
+        /// The playlist.
+        ttn: i64,
+        /// The play item.
+        item: i64,
+    },
 }
 
 /// An input from the player.
@@ -391,7 +496,7 @@ pub struct Prefs {
 #[serde(default)]
 pub struct Action {
     /// `press`, `select`, `key`, `ended`, `title`, `menu`, `resume`,
-    /// `chapter`, `audio`, `subtitle`, `angle` or `tick`.
+    /// `chapter`, `audio`, `subtitle`, `angle`, `tick` or `pointer`.
     #[serde(rename = "type")]
     pub kind: String,
     /// The button.
@@ -412,6 +517,12 @@ pub struct Action {
     /// Where playback is.
     #[serde(rename = "positionSec")]
     pub position_sec: f64,
+    /// Where a pointer touched the picture, on a 1920 by 1080 frame.
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub x: i64,
+    /// Where a pointer touched the picture, on a 1920 by 1080 frame.
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub y: i64,
 }
 
 /// One title for the Titles menu.
@@ -446,26 +557,32 @@ pub struct Info {
     /// Plain things the viewer should know, such as a Java menu.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// The disc has menus (a recording has none).
+    #[serde(rename = "hasMenus")]
+    pub has_menus: bool,
+    /// The disc carries a 3D picture.
+    #[serde(rename = "stereo3d", skip_serializing_if = "is_false")]
+    pub stereo_3d: bool,
 }
 
-/// One opened disc. Calls are not concurrent: the helper handles one at a time.
+/// One opened disc. Calls on one session come one at a time; different sessions run at the same time.
 pub trait Session: Send {
     /// Describes the disc.
     fn info(&self) -> Info;
-    /// Starts the disc.
-    fn start(&mut self) -> Presentation;
-    /// Plays a title from a chapter.
-    fn play_title(&mut self, ttn: i64, chapter: i64) -> Presentation;
+    /// Starts the disc as asked.
+    fn start(&mut self, how: &Start) -> Presentation;
+    /// The presentation showing now.
+    fn current(&self) -> Presentation;
     /// Takes an input (Go's `Do`).
     fn do_action(&mut self, a: Action) -> Presentation;
     /// Finds where to start decoding for a time.
     fn locate(&mut self, sec: f64) -> Result<Location, BoxError>;
-    /// A picture of the menu with key `art`: overlay, highlight (button `n`,
-    /// frame `f`) or effect (picture `n`).
+    /// A PNG of the menu with key `art`: `overlay`, `highlight` (button `n`, frame `f`) or `effect` (picture `n`).
     fn art(&mut self, art: i64, kind: &str, n: i64, f: i64) -> Option<Vec<u8>>;
-    /// A sound of the menu.
+    /// A sound of the menu, as WAV.
     fn sound(&mut self, id: i64) -> Option<Vec<u8>>;
-    /// Subtitles kept outside the main stream, between two times.
+    /// Subtitles kept outside the stream a player decodes, between two times: a DVD's sub-pictures when the
+    /// stream is transcoded, a Blu-ray's text subtitles.
     fn subtitles(
         &mut self,
         ttn: i64,
@@ -473,15 +590,31 @@ pub trait Session: Send {
         from: f64,
         to: f64,
     ) -> Result<Vec<SubEvent>, BoxError>;
-    /// A subtitle picture.
+    /// A subtitle picture, as PNG.
     fn sub_pic(&mut self, key: &str) -> Option<Vec<u8>>;
+    /// The disc's Java applications, when they run. Waiting on them doesn't hold the session.
+    fn bdj(&self) -> Option<std::sync::Arc<dyn Bdj>> {
+        None
+    }
     /// Ends the session.
     fn close(&mut self) -> Result<(), BoxError>;
 }
 
-/// Opens a disc for a session. `drive` says it is read straight from a disc
-/// drive, where a read failure means something different than in a file.
-pub type Opener = Box<dyn FnMut(&str, bool, Prefs) -> Result<Box<dyn Session>, BoxError> + Send>;
+/// A disc's running Java applications.
+pub trait Bdj: Send + Sync {
+    /// Waits up to `wait` for a change after `since`, and says what changed.
+    fn poll(&self, since: i64, wait: std::time::Duration) -> BdjPoll;
+    /// A PNG of the applications' graphics now.
+    fn frame(&self) -> Option<Vec<u8>>;
+}
+
+/// Opens a disc for a session. `drive` says it is read straight from a disc drive, where a read failure means
+/// something different than in a file. It runs for many sessions at once.
+pub type Opener = std::sync::Arc<
+    dyn Fn(Box<dyn witty_disc_fs::DiscFs>, bool, Prefs) -> Result<Box<dyn Session>, BoxError>
+        + Send
+        + Sync,
+>;
 
 /// Error code: the disc is copy-protected.
 pub const CODE_PROTECTED: &str = "protected";
@@ -518,15 +651,15 @@ impl RefusalError {
 
 /// Plain messages. The player never unlocks anything, so a protected disc gets
 /// a straight answer and no way around.
-pub const MSG_DVD_PROTECTED: &str = "This DVD is copy-protected (CSS). WittyMediaPlayer doesn't unlock copy protection, so it can't play this disc.";
+pub const MSG_DVD_PROTECTED: &str = "This DVD is copy-protected (CSS). Nothing here unlocks copy protection, so this disc can't be played.";
 /// A copy-protected Blu-ray.
-pub const MSG_BLURAY_PROTECTED: &str = "This Blu-ray is copy-protected (AACS). WittyMediaPlayer doesn't unlock copy protection, so it can't play this disc.";
+pub const MSG_BLURAY_PROTECTED: &str = "This Blu-ray is copy-protected (AACS). Nothing here unlocks copy protection, so this disc can't be played.";
 /// A drive that could not read the video.
-pub const MSG_DRIVE_UNREADABLE: &str = "The drive couldn't read this disc's video. Copy-protected discs often fail this way, and WittyMediaPlayer doesn't unlock copy protection. If the disc isn't protected, try cleaning it.";
+pub const MSG_DRIVE_UNREADABLE: &str = "The drive couldn't read this disc's video. Copy-protected discs often fail this way, and nothing here unlocks copy protection. If the disc isn't protected, try cleaning it.";
 /// An empty drive.
 pub const MSG_NO_MEDIA: &str = "There is no disc in this drive.";
 /// An audio CD.
-pub const MSG_AUDIO_CD: &str = "This is an audio CD. WittyMediaPlayer plays DVDs and Blu-rays from a drive; audio CDs aren't supported yet.";
+pub const MSG_AUDIO_CD: &str = "This is an audio CD, not a DVD or Blu-ray. Open it as a CD.";
 /// A disc that is not video.
 pub const MSG_NOT_VIDEO: &str =
     "This isn't a DVD or Blu-ray. Its files can be opened one at a time with File, Open.";

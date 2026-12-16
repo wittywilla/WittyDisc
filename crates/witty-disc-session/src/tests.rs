@@ -40,27 +40,16 @@ fn new_media_lays_out_segments() {
 }
 
 #[test]
-fn host_needs_a_disc() {
-    let mut h = Host::new(Box::new(|_, _, _| {
-        Err(Box::new(RefusalError::new(
-            CODE_PROTECTED,
-            MSG_DVD_PROTECTED,
-        )))
-    }));
-    assert!(
-        h.handle("action", b"{}").is_err(),
-        "an action with no disc should fail"
-    );
-    let err = h.handle("open", br#"{"path":"x"}"#).unwrap_err();
+fn refusals_keep_their_words() {
+    let err: BoxError = Box::new(RefusalError::new(CODE_PROTECTED, MSG_DVD_PROTECTED));
     assert!(is_protected(&*err), "a refusal keeps its reason: {err}");
-    let r = err.downcast_ref::<RefusalError>().expect("a refusal");
-    assert_eq!(r.message, MSG_DVD_PROTECTED);
     assert_eq!(
         plain_reason(&*err),
         MSG_DVD_PROTECTED,
         "a refusal is already worded"
     );
     let plain: BoxError = "x".into();
+    assert!(!is_protected(&*plain));
     assert_eq!(
         plain_reason(&*plain),
         "This part of the disc could not be read: x"
@@ -68,9 +57,55 @@ fn host_needs_a_disc() {
 }
 
 #[test]
-fn manifest_is_the_modules_json() {
-    let v: serde_json::Value = serde_json::from_slice(MANIFEST_JSON).expect("valid JSON");
-    assert_eq!(v["id"], "wittydisc");
+fn start_modes_read_as_the_apps_send_them() {
+    let s: Start = serde_json::from_str(r#"{"mode":"menu","menu":"root"}"#).unwrap();
+    assert_eq!(
+        s,
+        Start::Menu {
+            menu: "root".into(),
+            vts: 0
+        }
+    );
+    let s: Start =
+        serde_json::from_str(r#"{"mode":"from","ttn":2,"chapter":5,"sec":61.5}"#).unwrap();
+    assert_eq!(
+        s,
+        Start::From {
+            ttn: 2,
+            chapter: 5,
+            sec: 61.5
+        }
+    );
+    let s: Start = serde_json::from_str(r#"{"mode":"item","ttn":0,"item":3}"#).unwrap();
+    assert_eq!(s, Start::Item { ttn: 0, item: 3 });
+    assert_eq!(
+        serde_json::to_string(&Start::Disc).unwrap(),
+        r#"{"mode":"disc"}"#
+    );
+}
+
+#[test]
+fn prefs_and_pointer_keep_their_names() {
+    let p: Prefs = serde_json::from_str(r#"{"dvdRegion":2,"blurayRegion":4,"dvdParental":6,"blurayAge":12,"country":"NL","bdj":true,"wide":true}"#).unwrap();
+    assert!(
+        p.dvd_region == 2
+            && p.bluray_region == 4
+            && p.dvd_parental == 6
+            && p.bluray_age == 12
+            && p.bdj
+            && p.wide
+    );
+    let a: Action = serde_json::from_str(r#"{"type":"pointer","x":960,"y":540}"#).unwrap();
+    assert!(a.kind == "pointer" && a.x == 960 && a.y == 540);
+    let poll = BdjPoll {
+        change: 4,
+        frame: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        serde_json::to_string(&poll).unwrap(),
+        r#"{"change":4,"frame":true}"#
+    );
 }
 
 #[test]
