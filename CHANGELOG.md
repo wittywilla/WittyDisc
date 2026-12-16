@@ -3,6 +3,12 @@
 What changed in WittyDisc, newest first. What changed before it had a repository of its own is in the
 [WittyMediaServer changelog](https://github.com/wittywilla/WittyMediaServer/blob/master/CHANGELOG.md).
 
+## 0.5.0
+
+### Developer notes
+
+- **The disc image reader and the player's session contract are Rust now** (`witty-isofs`, `witty-disc-session`), with every test of the Go library carried across. No Go is left in this repository. Lists the session used to send as `null` are now empty lists; the player reads both alike.
+
 ## 0.4.0
 
 ### What's new
