@@ -28,8 +28,8 @@ jobs:
             [ "${info%% *}" = 100755 ] || echo "$f"
           done)
           [ -z "$bad" ] || { echo "Not executable in git. Run git update-index --chmod=+x on:"; echo "$bad"; exit 1; }
-      # The newest patch release: every Go patch fixes security problems in the
-      # standard library that programs ship with.
+      # Go is for the WittyModule tool (manifest check, pack, sign); this
+      # module's own code is Rust.
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version: "1.27.x"
@@ -44,18 +44,16 @@ jobs:
       # anyone under its own number. Documentation doesn't count.
       - name: Changed since the last tag means a new version
         run: go run github.com/wittywilla/wittymodule/cmd/wittymodule@v0.6.0 needs-bump .
-      - name: go.mod names released versions only
+      - name: Rust toolchain
+        run: rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy --target x86_64-pc-windows-msvc,x86_64-unknown-linux-gnu --no-self-update && rustup default 1.95
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - name: Lint other platforms
         run: |
-          if grep -q '^replace' go.mod; then echo "go.mod has replace directives, which go install refuses"; exit 1; fi
-          go mod tidy -diff
-      - run: go vet ./...
-      - run: go test ./... -count=1
-      - name: Build every platform
-        run: |
-          for t in windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 linux/arm linux/386 freebsd/amd64 freebsd/arm64; do
+          for t in x86_64-pc-windows-msvc x86_64-unknown-linux-gnu; do
             echo "== $t"
-            flags=""
-            GOOS=${t%/*} GOARCH=${t#*/} GOARM=7 CGO_ENABLED=0 go build -gcflags="$flags" ./... || exit 1
+            cargo clippy --workspace --all-targets --target "$t" -- -D warnings || exit 1
           done
       - name: Install
         run: if [ -f package-lock.json ]; then npm ci --ignore-scripts --no-audit --no-fund; else npm install --ignore-scripts --no-audit --no-fund; fi

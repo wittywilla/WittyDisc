@@ -31,9 +31,10 @@ jobs:
           node-version: 22
       - name: Test
         run: |
-          if grep -q '^replace' go.mod; then echo "go.mod has replace directives, which go install refuses"; exit 1; fi
-          go vet ./...
-          go test ./... -count=1
+          rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy --no-self-update && rustup default 1.95
+          cargo fmt --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
       - name: Install
         run: if [ -f package-lock.json ]; then npm ci --ignore-scripts --no-audit --no-fund; else npm install --ignore-scripts --no-audit --no-fund; fi
       - run: npm test --if-present

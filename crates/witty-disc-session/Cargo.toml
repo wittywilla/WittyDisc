@@ -1,0 +1,16 @@
+[package]
+name = "witty-disc-session"
+description = "The JSON contract between a disc player and a disc engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

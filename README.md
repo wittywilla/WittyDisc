@@ -1,6 +1,6 @@
 # WittyDisc
 
-Reads DVD and Blu-ray disc images without mounting them, and plays them in [WittyMediaServer](https://github.com/wittywilla/WittyMediaServer)'s web app. You don't open it yourself: WittyDVD and WittyBluray are built on it. Its web part (`web/`, built with WittyModule's `kit/web`) is the disc player they share in a browser, with Settings' DVDs and Blu-rays; developers can use the rest as a Go library. WittyMediaServer's site is https://wittymediaserver.com.
+Reads DVD and Blu-ray disc images without mounting them, and plays them in [WittyMediaServer](https://github.com/wittywilla/WittyMediaServer)'s web app. You don't open it yourself: WittyDVD and WittyBluray are built on it. Its web part (`web/`, built with WittyModule's `kit/web`) is the disc player they share in a browser, with Settings' DVDs and Blu-rays; developers can use the rest as a Rust library. WittyMediaServer's site is https://wittymediaserver.com.
 
 <!-- pictures -->
 
@@ -31,7 +31,7 @@ The `session` package is the contract between a player and a disc engine's modul
 
 ## How it fits
 
-WittyDisc is a module of WittyMediaServer, in two halves. The web part is a module of its own in the store (a `web` module, built for module API 6), and a core one: [WittyDVD](https://github.com/wittywilla/WittyDVD) and [WittyBluray](https://github.com/wittywilla/WittyBluray) name it in `requires`, so a server adds it before either of them, and as a core module it can't be taken off a server. The Go library reaches a server inside those two modules. The disc sessions the player opens, the streams and the refusal of encrypted discs stay with the server.
+WittyDisc is a module of WittyMediaServer, in two halves. The web part is a module of its own in the store (a `web` module, built for module API 6), and a core one: [WittyDVD](https://github.com/wittywilla/WittyDVD) and [WittyBluray](https://github.com/wittywilla/WittyBluray) name it in `requires`, so a server adds it before either of them, and as a core module it can't be taken off a server. The Rust library reaches a server inside those two modules. The disc sessions the player opens, the streams and the refusal of encrypted discs stay with the server.
 
 ## How to get it
 
@@ -39,28 +39,31 @@ There's nothing to add by hand. Add WittyDVD or WittyBluray from the module stor
 
 This version is for module API 6, on WittyMediaServer 0.9.0-alpha through 0.9.x (`minServer` and `maxServer` in [module.json](module.json)). A server takes modules made for its own series only, so servers 0.8.x keep the 0.3.x line.
 
-For a Go program:
+For a Rust program, the crates `witty-isofs` (reads ISO 9660 and UDF images) and `witty-disc-session` (the JSON contract between a disc player and a disc engine) are in this repository's Cargo workspace:
 
-```bash
-go get github.com/wittywilla/wittydisc
+```toml
+[dependencies]
+witty-isofs = { git = "https://github.com/wittywilla/WittyDisc" }
+witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc" }
 ```
 
 ## What it needs
 
-Go 1.26 or newer. The Go library uses no cgo and nothing beyond Go's standard library. The web part needs Node.js and npm, and a checkout of [WittyModule](https://github.com/wittywilla/WittyModule) for its `kit/web` builder.
+Rust 1.95 or newer. The library is safe Rust (`unsafe` is forbidden), reads images with positioned reads and never loads one whole, and depends on `serde`, `serde_json` and `thiserror` only. The web part needs Node.js and npm, and a checkout of [WittyModule](https://github.com/wittywilla/WittyModule) for its `kit/web` builder.
 
 ## Platforms
 
-It's plain Go, and CI builds it for Windows, macOS, Linux and FreeBSD. Its tests have been run on Linux. It has not been run on a real Mac, or on FreeBSD, where it has only been cross-compiled.
+It's plain Rust, and CI lints it for Windows and Linux. Its tests have been run on macOS. [docs/RUST-PORT.md](docs/RUST-PORT.md) lists what each Go name became.
 
 ## Building and testing
 
-What CI runs, the Go half:
+What CI runs, the Rust half (the manifest check below is the WittyModule tool, which needs Go):
 
 ```bash
 go run github.com/wittywilla/wittymodule/cmd/wittymodule@v0.6.0 check .
-go vet ./...
-go test ./... -count=1
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 ```
 
 The web part, with a WittyModule checkout at `../WittyModule` (or `WITTYMODULE` set to one):
@@ -71,12 +74,12 @@ npm test
 npm run build:bundle
 ```
 
-| Call in `isofs` | Does |
+| Call in `witty-isofs` | Does |
 |---|---|
-| `Open(path)` | Opens an image: UDF first, then ISO 9660 |
-| `Files()`, `Find(path)` | Every file, or one by path, ignoring case |
-| `ReadFile(path, max)` | A whole file, with a size cap |
-| `Reader(file)` | An `io.ReaderAt` over a file's ranges |
+| `Disc::open(path)` | Opens an image: UDF first, then ISO 9660 |
+| `files()`, `find(path)` | Every file, or one by path, ignoring case |
+| `read_file(path, max)` | A whole file, with a size cap |
+| `reader(file)` | A positioned reader over a file's ranges |
 
 **Working on a Mac?** Start with WittyMediaServer's [MAC-START-HERE.md](https://github.com/wittywilla/WittyMediaServer/blob/v0.9.0-alpha/MAC-START-HERE.md): what to install, what to clone, and every Mac task in order: this module's is item 7.1 (wittywilla/WittyMediaServer#571).
 
