@@ -5,6 +5,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use tokio::time::Instant;
+
 use witty_disc_fs::{DiscFs, ListFs};
 use witty_disc_session::*;
 
@@ -15,13 +17,26 @@ fn minutes(n: u64) -> Duration {
     Duration::from_secs(60 * n)
 }
 
-#[test]
-fn opening_a_disc_only_evicts_your_own_first() {
+/// A disc last used `ago` before `now`. Ages are laid out forward from a point two hours back, never by taking time
+/// off the clock: Windows counts its clock from start-up, and a fresh machine has no two hours to take.
+fn used(now: Instant, ago: Duration) -> Instant {
+    now + (minutes(120) - ago)
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn opening_a_disc_only_evicts_your_own_first() {
     let l = Limits::default();
+    let now = Instant::now();
     let mut all: Vec<Arc<Entry>> = (0..4u8)
-        .map(|i| Entry::for_test(&format!("{}", (b'a' + i) as char), 7, minutes(u64::from(i))))
+        .map(|i| {
+            Entry::for_test(
+                &format!("{}", (b'a' + i) as char),
+                7,
+                used(now, minutes(u64::from(i))),
+            )
+        })
         .collect();
-    all.push(Entry::for_test("other", 8, minutes(60)));
+    all.push(Entry::for_test("other", 8, used(now, minutes(60))));
     // Account 7 is at its limit, and goes first: its own oldest, not someone else's older one.
     assert_eq!(
         who_makes_way(&all, 7, &l).map(|e| e.id.clone()).as_deref(),
@@ -34,7 +49,7 @@ fn opening_a_disc_only_evicts_your_own_first() {
         all.push(Entry::for_test(
             &format!("m{i}"),
             100 + i as i64,
-            minutes(1),
+            used(now, minutes(1)),
         ));
     }
     // The server is full: whoever has left theirs longest.
@@ -58,13 +73,14 @@ async fn sweep_only_while_discs_are_open() {
     };
     let d = Arc::new(Discs::new(l));
     assert!(!d.sweeping(), "sweeping with nothing open");
-    d.insert(Entry::for_test("fresh", 1, minutes(0)));
-    d.insert(Entry::for_test("old", 1, minutes(31)));
+    d.insert(Entry::for_test("old", 1, Instant::now()));
     d.start_sweep();
     d.start_sweep(); // once, however often it's asked
-    tokio::time::sleep(minutes(1) + Duration::from_secs(1)).await;
+    tokio::time::sleep(minutes(20)).await;
+    d.insert(Entry::for_test("fresh", 1, Instant::now()));
+    tokio::time::sleep(minutes(11) + Duration::from_secs(1)).await;
     assert!(
-        d.get("old").is_none(),
+        d.count() == 1 && d.get("old").is_none(),
         "a disc left alone 30 minutes is closed"
     );
     assert!(d.get("fresh").is_some());
@@ -251,7 +267,7 @@ async fn protected_discs_are_refused_plainly() {
 
 #[test]
 fn a_stream_is_kept_while_its_token_is_the_same() {
-    let e = Entry::for_test("s", 1, minutes(0));
+    let e = Entry::for_test("s", 1, Instant::now());
     assert!(reuse(&e, "t1").is_none());
     let st = Stream {
         url: "/api/hls/x/master.m3u8".into(),

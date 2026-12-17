@@ -5,7 +5,10 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+// tokio's clock: the same as the system's, and a test can stop it and move it on.
+use tokio::time::Instant;
 
 use witty::Problem;
 use witty_disc_fs::DiscFs;
@@ -69,14 +72,14 @@ impl Entry {
     }
 
     #[cfg(test)]
-    pub(crate) fn for_test(id: &str, owner: i64, left: Duration) -> Arc<Self> {
+    pub(crate) fn for_test(id: &str, owner: i64, used: Instant) -> Arc<Self> {
         Arc::new(Self {
             id: id.into(),
             owner,
             item: "1".into(),
             prefs: Prefs::default(),
             session: Mutex::new(None),
-            used: Mutex::new(Instant::now() - left),
+            used: Mutex::new(used),
             stream: Mutex::new(None),
         })
     }
