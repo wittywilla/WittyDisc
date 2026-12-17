@@ -449,6 +449,11 @@ pub struct Prefs {
     /// Run a Blu-ray's Java applications.
     #[serde(skip_serializing_if = "is_false")]
     pub bdj: bool,
+    /// The viewer turned off the disc's locks. Otherwise a session obeys them: an action the disc forbids now
+    /// (seeking, skipping a chapter, pausing, changing audio, subtitles or angle) changes nothing, and the
+    /// presentation's reason says why. Locks are still reported in `TitleView.locks` either way.
+    #[serde(rename = "ignoreLocks", skip_serializing_if = "is_false")]
+    pub ignore_locks: bool,
 }
 
 /// How to start a disc.

@@ -72,6 +72,9 @@ pub struct OpenRequest {
     /// The camera angle remembered for this disc.
     #[serde(default)]
     pub angle: i64,
+    /// The viewer turned off the disc's locks (no seeking, chapter skip, pause, audio, subtitle or angle change).
+    #[serde(default)]
+    pub ignore_locks: bool,
 }
 
 /// What most calls answer.
@@ -280,6 +283,7 @@ impl State {
         pick(b.subtitle_language, &mut prefs.subtitle_language);
         prefs.wide = b.wide.unwrap_or(true);
         prefs.angle = b.angle;
+        prefs.ignore_locks = b.ignore_locks;
         let fs = host_disc(cx.host().clone(), &item, self.cfg.kinds).await?;
         let start = b.start.unwrap_or(Start::Disc);
         let (id, p, info) = self

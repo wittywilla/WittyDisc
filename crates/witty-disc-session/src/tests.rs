@@ -95,6 +95,10 @@ fn prefs_and_pointer_keep_their_names() {
             && p.bdj
             && p.wide
     );
+    // Locks are obeyed unless the viewer turned them off.
+    assert!(!p.ignore_locks);
+    let p: Prefs = serde_json::from_str(r#"{"ignoreLocks":true}"#).unwrap();
+    assert!(p.ignore_locks);
     let a: Action = serde_json::from_str(r#"{"type":"pointer","x":960,"y":540}"#).unwrap();
     assert!(a.kind == "pointer" && a.x == 960 && a.y == 540);
     let poll = BdjPoll {

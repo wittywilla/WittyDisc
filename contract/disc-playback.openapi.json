@@ -533,6 +533,10 @@
           },
           "angle": {
             "type": "integer"
+          },
+          "ignoreLocks": {
+            "type": "boolean",
+            "description": "The viewer turned off the disc's locks. Left out, the session obeys them: a forbidden action changes nothing and the presentation's reason says why."
           }
         }
       },
@@ -1183,7 +1187,10 @@
               "resume",
               "return",
               "next",
-              "prev"
+              "prev",
+              "ok",
+              "select",
+              "root"
             ]
           },
           "ttn": {
