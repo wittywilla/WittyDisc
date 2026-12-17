@@ -55,6 +55,10 @@ pub struct Presentation {
     /// keys go to them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bdj: Option<BdjView>,
+    /// Music that plays under a still picture or a browsable slideshow, on its own clock: a Blu-ray's sub-path
+    /// audio. It is a second stream, played beside `media`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub music: Option<Media>,
 }
 
 /// Where a player follows a disc's Java applications.
@@ -157,6 +161,12 @@ pub struct Media {
     /// Its raw timestamp on a 90 kHz clock, -1 when unknown.
     #[serde(rename = "startPts", skip_serializing_if = "is_zero_i")]
     pub start_pts: i64,
+    /// The picture is high dynamic range: a stream for an ordinary screen tone-maps it.
+    #[serde(skip_serializing_if = "is_false")]
+    pub hdr: bool,
+    /// The picture's height in lines, 0 when unknown; with the module's highest height, it says whether to scale.
+    #[serde(rename = "pictureHeight", skip_serializing_if = "is_zero_i")]
+    pub picture_height: i64,
 }
 
 /// One stretch of the stream with its place on the timeline. Each may restart
@@ -396,6 +406,9 @@ pub struct SubEvent {
     /// Italic text.
     #[serde(skip_serializing_if = "is_false")]
     pub italic: bool,
+    /// The text's outline colour, `#rrggbb`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub outline: String,
 }
 
 /// A place in the stream a player can start decoding from.

@@ -94,6 +94,9 @@ pub struct Answer {
     /// The playing title's chapter names, when the module has any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub chapter_names: Vec<String>,
+    /// Where the apps play the presentation's music, when it has any: a second stream beside `stream`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub music: Option<Stream>,
 }
 
 /// The routes, to give `witty::Module::routes` (merged with the module's own).
@@ -298,6 +301,7 @@ impl State {
             )
             .await?;
         let stream = self.stream(&cx, &id, &p).await?;
+        let music = self.music(&cx, &id, &p).await?;
         let chapter_names = self.names(&cx, &item, &p).await;
         Ok(Json(Answer {
             session_id: id,
@@ -305,6 +309,7 @@ impl State {
             stream,
             info: Some(info),
             chapter_names,
+            music,
         }))
     }
 
@@ -322,6 +327,7 @@ impl State {
 
     async fn answer(&self, cx: &Cx, sid: String, p: Presentation) -> Result<Json<Answer>, Problem> {
         let stream = self.stream(cx, &sid, &p).await?;
+        let music = self.music(cx, &sid, &p).await?;
         let item = self
             .discs
             .get(&sid)
@@ -334,7 +340,15 @@ impl State {
             stream,
             info: None,
             chapter_names,
+            music,
         }))
+    }
+
+    async fn music(&self, cx: &Cx, sid: &str, p: &Presentation) -> Result<Option<Stream>, Problem> {
+        let Some(e) = self.discs.get(sid) else {
+            return Ok(None);
+        };
+        stream::music_for(self.cfg.streamer.as_ref(), cx, &e, p).await
     }
 
     /// The names of the chapters of the title showing, if the module keeps any.

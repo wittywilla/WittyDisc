@@ -368,14 +368,20 @@ fn keys_in(doc: &serde_json::Value, schema: &str, v: &serde_json::Value) {
 #[test]
 fn the_contract_has_every_field_the_types_send() {
     let doc: serde_json::Value = serde_json::from_str(CONTRACT).unwrap();
-    let full = r#"{"kind":"menu","serial":1,"reason":"r","protected":true,"timerSec":1,"pause":true,"bdj":{"video":[1,2,3,4],"pointer":true},
-      "media":{"type":"clip","token":"t","container":"mpeg","files":["a"],"extents":[[0,0,1]],"segments":[{"bytes":1,"startSec":0,"durationSec":1,"basePts":1}],"video":224,"audio":128,"audioFirst":true,"frontOnly":true,"loop":true,"durationSec":1,"stillSec":1,"deinterlace":true,"aspect":"4:3","startSec":1,"startOffset":1,"startAt":1,"startPts":1},
+    let full = r#"{"kind":"menu","serial":1,"reason":"r","protected":true,"timerSec":1,"pause":true,"bdj":{"video":[1,2,3,4],"pointer":true},"music":{"type":"clip","token":"m","audio":4352},
+      "media":{"type":"clip","token":"t","container":"mpeg","files":["a"],"extents":[[0,0,1]],"segments":[{"bytes":1,"startSec":0,"durationSec":1,"basePts":1}],"video":224,"audio":128,"audioFirst":true,"frontOnly":true,"loop":true,"durationSec":1,"stillSec":1,"deinterlace":true,"aspect":"4:3","startSec":1,"startOffset":1,"startAt":1,"startPts":1,"hdr":true,"pictureHeight":2160},
       "menu":{"width":720,"height":480,"aspect":"4:3","buttons":[{"n":1,"x1":0,"y1":0,"x2":1,"y2":1,"up":1,"down":1,"left":1,"right":1,"auto":true,"lit":true,"frames":2,"fps":24,"num":3,"soundSelect":1,"soundPress":1}],"selected":1,"art":1,"hasOverlay":true,"hasHighlights":true,"buttonsFromSec":1,"buttonsUntilSec":1,"forcedAction":1,"actionAtSec":1,"inTitle":true,"popup":true,"closed":true,"userTimeoutSec":1,"hasSounds":true,"inEffect":[0.1]},
       "title":{"ttn":1,"chapter":1,"durationSec":1,"startSec":1,"chapters":[0],"audio":[{"n":1,"language":"en","codec":"ac3","channels":6,"purpose":"x","id":128,"external":true}],"subtitles":[],"audioStream":1,"subtitleStream":-1,"frameW":720,"frameH":480,"aspect":"4:3","forcedStream":-1,"angle":1,"angles":2,"locks":["seek"],"palette":["000000"]}}"#;
     let p: Presentation = serde_json::from_str(full).unwrap();
     let v = serde_json::to_value(&p).unwrap();
     keys_in(&doc, "Presentation", &v);
     keys_in(&doc, "Media", &v["media"]);
+    keys_in(&doc, "Media", &v["music"]);
+    let o = crate::stream::options(p.media.as_ref().unwrap(), &p, false);
+    assert!(
+        o.hdr && o.picture_height == 2160,
+        "HDR and height reach the transcoder"
+    );
     keys_in(&doc, "Menu", &v["menu"]);
     keys_in(&doc, "TitleView", &v["title"]);
     keys_in(&doc, "Track", &v["title"]["audio"][0]);
@@ -414,6 +420,7 @@ fn the_contract_has_every_field_the_types_send() {
         valign: 1,
         bold: true,
         italic: true,
+        outline: "#000000".into(),
         ..Default::default()
     };
     keys_in(&doc, "SubEvent", &serde_json::to_value(&ev).unwrap());
@@ -456,6 +463,10 @@ fn an_answer_names_its_chapters_as_the_contract_does() {
         }),
         info: Some(Info::default()),
         chapter_names: vec!["Opening".into()],
+        music: Some(Stream {
+            url: "/m".into(),
+            token: "m".into(),
+        }),
     };
     keys_in(&doc, "Answer", &serde_json::to_value(&a).unwrap());
 }

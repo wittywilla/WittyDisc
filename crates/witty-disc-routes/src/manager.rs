@@ -55,6 +55,8 @@ pub struct Entry {
     used: Mutex<Instant>,
     /// The stream made for the last presentation's media: its token and its stream.
     pub(crate) stream: Mutex<Option<(String, crate::Stream)>>,
+    /// The music's stream, by its media's token.
+    pub(crate) music: Mutex<Option<(String, crate::Stream)>>,
 }
 
 impl Entry {
@@ -81,6 +83,7 @@ impl Entry {
             session: Mutex::new(None),
             used: Mutex::new(used),
             stream: Mutex::new(None),
+            music: Mutex::new(None),
         })
     }
 }
@@ -217,6 +220,7 @@ impl Discs {
             session: Mutex::new(Some(session)),
             used: Mutex::new(Instant::now()),
             stream: Mutex::new(None),
+            music: Mutex::new(None),
         });
         if let Ok(mut all) = self.all.lock() {
             all.insert(id.clone(), e);

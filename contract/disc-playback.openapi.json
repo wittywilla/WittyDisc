@@ -661,6 +661,10 @@
               "type": "string"
             },
             "description": "Names of the playing title's chapters, in order, when the module has any (an administrator's labels). Empty names are unnamed chapters. Absent when there are none."
+          },
+          "music": {
+            "$ref": "#/components/schemas/Stream",
+            "description": "Where to play the presentation's music, when it has any. The apps play it beside stream, which stays silent of it."
           }
         },
         "required": [
@@ -777,6 +781,10 @@
                 "type": "boolean"
               }
             }
+          },
+          "music": {
+            "$ref": "#/components/schemas/Media",
+            "description": "Music under a still picture or slideshow, on its own clock (a Blu-ray's sub-path audio): a second stream beside media."
           }
         },
         "required": [
@@ -875,6 +883,14 @@
           },
           "startPts": {
             "type": "integer"
+          },
+          "hdr": {
+            "type": "boolean",
+            "description": "The picture is high dynamic range; a stream for an ordinary screen tone-maps it."
+          },
+          "pictureHeight": {
+            "type": "integer",
+            "description": "The picture's height in lines, when known."
           }
         },
         "required": [
@@ -1148,6 +1164,10 @@
           },
           "italic": {
             "type": "boolean"
+          },
+          "outline": {
+            "type": "string",
+            "description": "The text's outline colour, #rrggbb."
           }
         }
       },

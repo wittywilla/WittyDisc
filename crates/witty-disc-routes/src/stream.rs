@@ -41,6 +41,10 @@ pub struct StreamOptions {
     pub low_power: bool,
     /// Seconds into the media to begin.
     pub start: f64,
+    /// The picture is high dynamic range, to be tone-mapped for an ordinary screen.
+    pub hdr: bool,
+    /// The picture's height in lines, 0 when unknown.
+    pub picture_height: i64,
 }
 
 /// The answer of a [`Streamer`].
@@ -77,6 +81,8 @@ pub fn options(media: &Media, p: &Presentation, low_power: bool) -> StreamOption
         aspect: media.aspect.clone(),
         low_power,
         start: media.start_sec,
+        hdr: media.hdr,
+        picture_height: media.picture_height,
     }
 }
 
@@ -97,6 +103,32 @@ pub(crate) async fn for_presentation(
         .stream(cx, &e.item, media, options(media, p, e.prefs.low_power))
         .await?;
     if let Ok(mut kept) = e.stream.lock() {
+        *kept = Some((media.token.clone(), st.clone()));
+    }
+    Ok(Some(st))
+}
+
+/// The stream of a presentation's music, kept while its token is the same, as the picture's is.
+pub(crate) async fn music_for(
+    s: &dyn Streamer,
+    cx: &Cx,
+    e: &Arc<Entry>,
+    p: &Presentation,
+) -> Result<Option<Stream>, Problem> {
+    let Some(media) = p.music.as_ref().filter(|m| m.kind == "clip") else {
+        return Ok(None);
+    };
+    if !media.token.is_empty()
+        && let Ok(kept) = e.music.lock()
+        && let Some((t, st)) = kept.as_ref()
+        && *t == media.token
+    {
+        return Ok(Some(st.clone()));
+    }
+    let st = s
+        .stream(cx, &e.item, media, options(media, p, e.prefs.low_power))
+        .await?;
+    if let Ok(mut kept) = e.music.lock() {
         *kept = Some((media.token.clone(), st.clone()));
     }
     Ok(Some(st))
