@@ -11,6 +11,7 @@
 //! Engines are synchronous and read slowly from a drive or the host, so each call runs on a blocking thread.
 //! Calls on one session wait for each other; different sessions don't.
 
+mod dialogs;
 mod files;
 mod manager;
 mod stream;
@@ -26,6 +27,10 @@ use witty::web::{Json, Path, Query, Router, delete, get, header, post};
 use witty::{Cx, Problem, host};
 use witty_disc_session::{Action, Info, Opener, Prefs, Presentation, Start, SubEvent};
 
+pub use dialogs::{
+    DiscNames, DiscSettings, StoredLabels, disc_names, disc_play_query, disc_settings,
+    manifest_fragment, names_key, play_query, settings_key,
+};
 pub use files::{HostFiles, host_disc};
 pub use manager::{Discs, Limits};
 pub use stream::{Picture, Started, Stream, StreamOptions, Streamer};
@@ -141,6 +146,34 @@ pub fn routes(cfg: Config) -> Router {
                 let st = s(&st);
                 move |cx: Cx, Path((item, ttn, n)): Path<(String, String, String)>| async move {
                     st.thumb(cx, item, ttn, n).await
+                }
+            }),
+        )
+        .route(
+            "/views/disc-settings/{item}",
+            get({
+                let st = s(&st);
+                move |cx: Cx, Path(item): Path<String>| async move {
+                    st.settings_dialog(cx, item).await
+                }
+            })
+            .put({
+                let st = s(&st);
+                move |cx: Cx, Path(item): Path<String>, Json(b): Json<DiscSettings>| async move {
+                    st.save_settings(cx, item, b).await
+                }
+            }),
+        )
+        .route(
+            "/views/disc-names/{item}",
+            get({
+                let st = s(&st);
+                move |cx: Cx, Path(item): Path<String>| async move { st.names_dialog(cx, item).await }
+            })
+            .put({
+                let st = s(&st);
+                move |cx: Cx, Path(item): Path<String>, Json(b): Json<DiscNames>| async move {
+                    st.save_names(cx, item, b).await
                 }
             }),
         )

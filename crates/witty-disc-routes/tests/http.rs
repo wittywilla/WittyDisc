@@ -15,7 +15,8 @@ use axum::{
 use serde_json::{Value, json};
 use witty::{Module, module::Person};
 use witty_disc_routes::{
-    Config, Limits, Picture, Started, Stream, StreamOptions, Streamer, routes,
+    Config, Limits, Picture, Started, StoredLabels, Stream, StreamOptions, Streamer,
+    disc_play_query, manifest_fragment, routes,
 };
 use witty_disc_session::*;
 use witty_host::{Options, WittyHost, people};
@@ -49,9 +50,15 @@ impl Session for Fake {
             Start::Title { chapter, .. } => *chapter as f64 * 10.0,
             _ => 0.0,
         };
+        let title = matches!(how, Start::Title { .. }).then(|| TitleView {
+            ttn: 1,
+            chapter: 1,
+            ..Default::default()
+        });
         Presentation {
             kind: "menu".into(),
             serial: self.serial,
+            title,
             media: Some(Media {
                 kind: "clip".into(),
                 token: "t1".into(),
@@ -135,7 +142,7 @@ fn config() -> Config {
         opener: Arc::new(|_, _, _| Ok(Box::new(Fake { serial: 0 }) as Box<dyn Session>)),
         prefs: Arc::new(|_| Prefs::default()),
         streamer: Arc::new(Fixed),
-        labels: None,
+        labels: StoredLabels::shared(),
         limits: Limits::default(),
     }
 }
@@ -146,11 +153,19 @@ async fn child() {
     if std::env::var(witty::env::PROCESS).is_err() {
         return;
     }
-    let _ = Module::new().routes(routes(config())).run().await;
+    // What a module's own play route does with the stored settings.
+    async fn query(
+        cx: witty::Cx,
+        witty::web::Path(item): witty::web::Path<String>,
+    ) -> Result<String, witty::Problem> {
+        disc_play_query(&cx, &item).await
+    }
+    let router = routes(config()).route("/test/play-query/{item}", witty::web::get(query));
+    let _ = Module::new().routes(router).run().await;
 }
 
 /// Every route of the module, as the manifest's routes document says them.
-const ROUTES: [(&str, &str, &[&str]); 11] = [
+const ROUTES: [(&str, &str, &[&str]); 16] = [
     ("post", "/discs/{item}/sessions", &["item"]),
     (
         "get",
@@ -170,7 +185,29 @@ const ROUTES: [(&str, &str, &[&str]); 11] = [
     ("get", "/sessions/{sid}/subpic/{key}", &["sid", "key"]),
     ("get", "/sessions/{sid}/bdj", &["sid"]),
     ("get", "/sessions/{sid}/bdj/frame", &["sid"]),
+    ("get", "/views/disc-settings/{item}", &["item"]),
+    ("put", "/views/disc-settings/{item}", &["item"]),
+    ("get", "/views/disc-names/{item}", &["item"]),
+    ("put", "/views/disc-names/{item}", &["item"]),
+    ("get", "/test/play-query/{item}", &["item"]),
 ];
+
+/// The module's manifest with the dialogs' fragment merged in, as a module does: objects are joined, lists appended.
+fn merged(mut a: Value, b: Value) -> Value {
+    fn join(a: &mut Value, b: Value) {
+        match (a, b) {
+            (Value::Object(x), Value::Object(y)) => {
+                for (k, v) in y {
+                    join(x.entry(k).or_insert(Value::Null), v);
+                }
+            }
+            (Value::Array(x), Value::Array(y)) => x.extend(y),
+            (a, b) => *a = b,
+        }
+    }
+    join(&mut a, b);
+    a
+}
 
 fn start() -> (tempfile::TempDir, WittyHost) {
     let dir = tempfile::tempdir().unwrap();
@@ -195,7 +232,9 @@ fn start() -> (tempfile::TempDir, WittyHost) {
         "status": "stable", "api": "7", "server": ">=0.10.0-alpha", "routes": "api.json",
         "processes": {"main": {"limits": {"memory": "100MB", "cpu": 1}}},
         "permissions": [{"capability": "library.read", "why": "The test needs it."},
-                        {"capability": "media.read", "why": "The test needs it."}]});
+                        {"capability": "media.read", "why": "The test needs it."},
+                        {"capability": "store", "why": "The test needs it."}]});
+    let manifest = merged(manifest, manifest_fragment("views", &["disc"]));
     for (name, text) in [
         ("witty.json", manifest.to_string()),
         ("api.json", routes.to_string()),
@@ -203,6 +242,14 @@ fn start() -> (tempfile::TempDir, WittyHost) {
         std::fs::write(dir.path().join(name), text).unwrap();
     }
     std::fs::create_dir_all(dir.path().join("data-in")).unwrap();
+    for v in ["disc-settings", "disc-names"] {
+        std::fs::create_dir_all(dir.path().join("views").join(v)).unwrap();
+        std::fs::write(
+            dir.path().join("views").join(v).join("index.html"),
+            "<!doctype html>",
+        )
+        .unwrap();
+    }
     let c = witty_manifest::check(dir.path(), None);
     assert!(
         c.found.is_empty(),
@@ -575,6 +622,224 @@ async fn a_chapter_picture_is_a_cached_jpeg_and_bad_asks_are_404() {
         "/discs/item-404/thumb/1/1.jpg", // no such item
     ] {
         assert_eq!(get(&h, &who, bad).await.status, 404, "{bad}");
+    }
+    h.stop().await;
+}
+
+fn admin() -> Person {
+    people()[0].clone()
+}
+
+async fn put(h: &WittyHost, who: &Person, path: &str, body: Value) -> Seen {
+    call(h, Some(who), "PUT", path, Some(body)).await
+}
+
+fn options(form: &Value, field: &str) -> Vec<String> {
+    form["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["id"] == field)
+        .unwrap_or_else(|| panic!("no field {field}"))["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["value"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn the_settings_dialog_answers_its_fields_and_defaults_for_everyone() {
+    let (_d, h) = start();
+    for (who, editable) in [(sam(), false), (admin(), true)] {
+        let a = get(&h, &who, "/views/disc-settings/item-7").await;
+        assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
+        let v = a.json();
+        assert_eq!(v["title"], "Disc settings");
+        assert_eq!(v["editable"], editable);
+        assert_eq!(
+            v["values"],
+            json!({"content": "", "playMode": "", "insertFx": ""})
+        );
+        assert_eq!(options(&v, "content"), ["", "movie", "tv"]);
+        // The fake disc has menus, so the menu start is offered.
+        assert_eq!(v["hasMenus"], true);
+        assert_eq!(options(&v, "playMode"), ["", "menu", "title"]);
+        assert_eq!(options(&v, "insertFx"), ["", "on", "off"]);
+    }
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_saved_setting_shows_again_and_feeds_the_play_query() {
+    let (_d, h) = start();
+    let want = json!({"content": "tv", "playMode": "menu", "insertFx": "off"});
+    let a = put(&h, &admin(), "/views/disc-settings/item-7", want.clone()).await;
+    assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
+    assert_eq!(a.json(), want);
+    // Everyone sees it when they open the dialog again.
+    let v = get(&h, &sam(), "/views/disc-settings/item-7").await.json();
+    assert_eq!(v["values"], want);
+    let q = get(&h, &sam(), "/test/play-query/item-7").await;
+    assert_eq!(String::from_utf8_lossy(&q.body), "mode=menu&fx=off");
+    // Back to the defaults: no query.
+    let off = json!({"content": "", "playMode": "", "insertFx": ""});
+    assert_eq!(
+        put(&h, &admin(), "/views/disc-settings/item-7", off)
+            .await
+            .status,
+        200
+    );
+    let q = get(&h, &sam(), "/test/play-query/item-7").await;
+    assert_eq!(q.body, b"");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_setting_that_is_not_a_choice_is_refused_and_keeps_what_was_there() {
+    let (_d, h) = start();
+    for bad in [
+        json!({"playMode": "loud"}),
+        json!({"insertFx": "maybe"}),
+        json!({"content": "game"}),
+    ] {
+        assert_eq!(
+            put(&h, &admin(), "/views/disc-settings/item-7", bad)
+                .await
+                .status,
+            422
+        );
+    }
+    let v = get(&h, &admin(), "/views/disc-settings/item-7")
+        .await
+        .json();
+    assert_eq!(
+        v["values"],
+        json!({"content": "", "playMode": "", "insertFx": ""})
+    );
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn the_names_dialog_lists_the_film_its_scenes_and_the_bonus_titles() {
+    let (_d, h) = start();
+    let v = get(&h, &sam(), "/views/disc-names/item-7").await.json();
+    assert_eq!(v["title"], "Name titles and scenes");
+    assert_eq!(v["editable"], false);
+    assert_eq!(v["film"]["ttn"], 1);
+    assert_eq!(v["film"]["name"], "");
+    assert_eq!(v["film"]["placeholder"], "Sample disc");
+    let scenes = v["film"]["scenes"].as_array().unwrap();
+    assert_eq!(scenes.len(), 3, "the fake's title has three chapters");
+    assert_eq!(scenes[1]["placeholder"], "Scene 2");
+    assert_eq!(v["bonus"], json!([]));
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn saved_names_show_again_and_feed_the_chapter_names_of_an_answer() {
+    let (_d, h) = start();
+    let names = json!({"titles": {"1": "  The Film "}, "chapters": {"1": {"1": "Opening", "3": "Finale", "2": "  "}}});
+    let a = put(&h, &admin(), "/views/disc-names/item-7", names).await;
+    assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
+    let v = get(&h, &sam(), "/views/disc-names/item-7").await.json();
+    assert_eq!(v["film"]["name"], "The Film");
+    let scenes = v["film"]["scenes"].as_array().unwrap();
+    assert_eq!(
+        scenes
+            .iter()
+            .map(|s| s["name"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["Opening", "", "Finale"],
+        "an empty field keeps its placeholder"
+    );
+    // The player's answer carries them: a title playing has its chapters' names, an empty one for an unnamed chapter.
+    let start = json!({"start": {"mode": "title", "ttn": 1, "chapter": 0}});
+    let a = call(
+        &h,
+        Some(&sam()),
+        "POST",
+        "/discs/item-7/sessions",
+        Some(start),
+    )
+    .await;
+    assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
+    assert_eq!(a.json()["chapterNames"], json!(["Opening", "", "Finale"]));
+    // The disc's first play shows a menu, which no title's names go with.
+    let a = call(
+        &h,
+        Some(&sam()),
+        "POST",
+        "/discs/item-7/sessions",
+        Some(json!({})),
+    )
+    .await;
+    assert!(a.json().get("chapterNames").is_none());
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn names_a_disc_cannot_have_are_refused() {
+    let (_d, h) = start();
+    for bad in [
+        json!({"titles": {"0": "x"}}),
+        json!({"chapters": {"1": {"1000": "x"}}}),
+        json!({"titles": {"1": "x".repeat(201)}}),
+    ] {
+        assert_eq!(
+            put(&h, &admin(), "/views/disc-names/item-7", bad)
+                .await
+                .status,
+            422
+        );
+    }
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn only_an_administrator_saves_either_dialog() {
+    let (_d, h) = start();
+    let bodies = [
+        ("/views/disc-settings/item-7", json!({"insertFx": "on"})),
+        ("/views/disc-names/item-7", json!({"titles": {"1": "Mine"}})),
+    ];
+    for (path, body) in &bodies {
+        assert_eq!(
+            put(&h, &sam(), path, body.clone()).await.status,
+            403,
+            "{path}"
+        );
+        assert_eq!(
+            call(&h, None, "PUT", path, Some(body.clone())).await.status,
+            401,
+            "{path}"
+        );
+    }
+    // Nothing was kept.
+    let v = get(&h, &admin(), "/views/disc-settings/item-7")
+        .await
+        .json();
+    assert_eq!(v["values"]["insertFx"], "");
+    let v = get(&h, &admin(), "/views/disc-names/item-7").await.json();
+    assert_eq!(v["film"]["name"], "");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn an_item_that_is_not_a_disc_has_no_dialogs() {
+    let (_d, h) = start();
+    for path in [
+        "/views/disc-settings/item-1", // a film
+        "/views/disc-settings/item-404",
+        "/views/disc-names/item-1",
+        "/views/disc-names/item-404",
+    ] {
+        assert_eq!(get(&h, &admin(), path).await.status, 404, "{path}");
+        assert_eq!(
+            put(&h, &admin(), path, json!({})).await.status,
+            404,
+            "{path}"
+        );
     }
     h.stop().await;
 }
