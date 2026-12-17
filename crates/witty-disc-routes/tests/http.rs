@@ -242,14 +242,7 @@ fn start() -> (tempfile::TempDir, WittyHost) {
         std::fs::write(dir.path().join(name), text).unwrap();
     }
     std::fs::create_dir_all(dir.path().join("data-in")).unwrap();
-    for v in ["disc-settings", "disc-names"] {
-        std::fs::create_dir_all(dir.path().join("views").join(v)).unwrap();
-        std::fs::write(
-            dir.path().join("views").join(v).join("index.html"),
-            "<!doctype html>",
-        )
-        .unwrap();
-    }
+    witty_disc_routes::views::write_to(dir.path().join("views")).unwrap();
     let c = witty_manifest::check(dir.path(), None);
     assert!(
         c.found.is_empty(),

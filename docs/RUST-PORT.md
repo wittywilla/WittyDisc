@@ -135,6 +135,29 @@ Decisions, each made without waiting as the owner asked, with why:
 | overlay, highlight, effect, sound, still, subs, sub, BD-J poll and frame | `discArt`, `discSound`, `discSubtitles`, `discSubPicture`, `discJavaPoll`, `discJavaFrame` | `tests::the_contract_names_every_route_and_no_other` |
 | presentation JSON | `witty-disc-session` types | `tests::the_contract_has_every_field_the_types_send` |
 
+## Shipping the dialog views
+
+"Disc settings" and "Name titles and scenes" are two small web apps (plain HTML, CSS and JS, no build step) in
+`views/` at the top of this repository. They talk to the module only through the host's view bridge
+(`witty.call("discSettingsDialog" | "discSettingsSave" | "discNamesDialog" | "discNamesSave", { path: { item } })`),
+read the item from `witty.params.item` and the theme from `hello.theme`, and close with `witty.close()`.
+
+`witty pack` copies everything under each `views.<name>.root` from the module's project folder and nothing else, so
+the files have to be on disk there when it runs. `witty_disc_routes::views` embeds them (`include_str!`) and
+`write_to(root)` writes them. For WittyDVD and WittyBluray:
+
+1. Merge `manifest_fragment("views", &KINDS)` into `witty.json` (its `root`s are `views/disc-settings` and
+   `views/disc-names`), list the four routes in the routes document, and ask for the `store` capability.
+2. In `build.rs` (or the module's pack step), call `witty_disc_routes::views::write_to("views")` with the same
+   `root`. It only rewrites files whose contents changed. Add `views/` to the module's `.gitignore`.
+3. `witty check` (which looks for `index.html` under each root and for pages that load from outside) and
+   `witty pack` then find the folders.
+
+`views/shared/witty.js` is a copy of the SDK's `sdk/ts/bridge.js` (the SDK asks that views copy it); update it with
+the SDK pin. Tests: `views::tests` in the crate, the manifest check in `tests/http.rs`, and the pure logic with
+`node --test views/test/*.test.mjs` (also run by `views::tests::the_views_logic_passes_its_node_tests` when node is
+installed).
+
 ## Windows handoff
 
 - Build and test: `cargo test --workspace` in `D:\WittyDev\Github\WittyDisc` (`ssh windows-pc`); CI runs it on

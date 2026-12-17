@@ -16,6 +16,7 @@ mod files;
 mod manager;
 mod stream;
 mod thumbs;
+pub mod views;
 
 #[cfg(test)]
 mod tests;
