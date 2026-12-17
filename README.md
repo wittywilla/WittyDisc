@@ -58,7 +58,7 @@ witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc" }
 
 ## What it needs
 
-Rust 1.95 or newer. The library is safe Rust (`unsafe` is forbidden), reads images with positioned reads and never loads one whole, and depends on `serde`, `serde_json` and `thiserror` only. The web part needs Node.js and npm, and a checkout of [WittyModule](https://github.com/wittywilla/WittyModule) for its `kit/web` builder.
+Rust 1.95 or newer. The library is safe Rust (`unsafe` is forbidden) and reads images with positioned reads, never loading one whole. `witty-isofs`, `witty-disc-fs` and `witty-disc-session` depend on `serde`, `serde_json` and `thiserror` only; `witty-disc-routes` adds the WittyModule SDK and `tokio`. The disc player the apps draw lives in each app: the web app's is `web/src/player/disc/` in WittyMediaServer.
 
 ## Platforms
 
@@ -66,21 +66,12 @@ It's plain Rust, and CI lints it for Windows and Linux. Its tests have been run 
 
 ## Building and testing
 
-What CI runs, the Rust half (the manifest check below is the WittyModule tool, which needs Go):
+What CI runs, on Linux, macOS and Windows:
 
 ```bash
-go run github.com/wittywilla/wittymodule/cmd/wittymodule@v0.6.0 check .
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-```
-
-The web part, with a WittyModule checkout at `../WittyModule` (or `WITTYMODULE` set to one):
-
-```bash
-npm ci
-npm test
-npm run build:bundle
 ```
 
 | Call in `witty-isofs` | Does |

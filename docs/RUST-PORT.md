@@ -1,7 +1,8 @@
 # Go to Rust port
 
 The Go library (`isofs`, `session`, and the manifest embed in `module.go`) is now two crates of a Cargo
-workspace: `crates/witty-isofs` and `crates/witty-disc-session`. The web part (`web/`) is unchanged.
+workspace: `crates/witty-isofs` and `crates/witty-disc-session`. The web part moved into WittyMediaServer's web app
+(`web/src/player/disc/`, wittywilla/WittyMediaServer#1112) and is gone from here.
 
 Every exported Go name, and what it became. Tests are the Rust test that covers it (`-` for none).
 
@@ -111,8 +112,9 @@ Decisions, each made without waiting as the owner asked, with why:
 1. **WittyDisc isn't a module any more.** `module.json`, `integration.json`, `sdui.json` and `sdui/` are gone. Its
    crates are what WittyDVD, WittyBluray and WittyMediaPlayer share; API 7 shares code as crates, not modules.
 2. **The disc player belongs to the apps.** The web app and the Rust client draw it from the contract, the same on
-   every platform (TV apps too). A module view can't carry video or reach another module. `web/` moves into the
-   server's web app and leaves here.
+   every platform (TV apps too). A module view can't carry video or reach another module. `web/` moved into the
+   server's web app (`web/src/player/disc/`, wittywilla/WittyMediaServer#1112) and is gone from here, with
+   `package.json` and `scripts/`.
 3. **One set of disc routes, `witty-disc-routes`,** replaces the server's `api_dvd.go` and the generic half of its
    `dvdsession` and `bdsession` (the session table, limits and sweep). WittyDVD and WittyBluray mount it with their
    engine's `Opener`. The engine-specific half (menus, VM steps) is in each engine's `Session`.

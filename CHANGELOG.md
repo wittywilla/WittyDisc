@@ -7,6 +7,7 @@ What changed in WittyDisc, newest first. What changed before it had a repository
 
 ### Developer notes
 
+- **WittyDisc is a library now, not a module.** Its crates are what WittyDVD, WittyBluray and WittyMediaPlayer share: `witty-disc-fs` reads a disc wherever it is, and `witty-disc-routes` serves the disc player's routes for a disc module, with the contract in `contract/disc-playback.openapi.json`. The web disc player moved into WittyMediaServer's web app, and `module.json`, the SDUI files and `web/` are gone. A release is a tag of the crates; there is no bundle.
 - **The disc image reader and the player's session contract are Rust now** (`witty-isofs`, `witty-disc-session`), with every test of the Go library carried across. No Go is left in this repository. Lists the session used to send as `null` are now empty lists; the player reads both alike.
 
 ## 0.4.0
