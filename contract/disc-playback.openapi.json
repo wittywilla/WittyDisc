@@ -542,7 +542,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/DiscSettingsDialog"
                 }
               }
             }
@@ -573,7 +573,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/DiscSettings"
                 }
               }
             }
@@ -587,7 +587,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object"
+                "$ref": "#/components/schemas/DiscSettings"
               }
             }
           }
@@ -616,7 +616,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/DiscNamesDialog"
                 }
               }
             }
@@ -647,7 +647,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/DiscNames"
                 }
               }
             }
@@ -661,7 +661,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object"
+                "$ref": "#/components/schemas/DiscNames"
               }
             }
           }
@@ -1462,6 +1462,214 @@
           "status",
           "code"
         ]
+      },
+      "DiscSettings": {
+        "type": "object",
+        "description": "A disc's own settings, for everyone.",
+        "properties": {
+          "content": {
+            "type": "string",
+            "enum": [
+              "",
+              "movie",
+              "tv"
+            ],
+            "description": "What is on the disc; empty: worked out from the name."
+          },
+          "playMode": {
+            "type": "string",
+            "enum": [
+              "",
+              "menu",
+              "title"
+            ],
+            "description": "When it is inserted; empty: the server default."
+          },
+          "insertFx": {
+            "type": "string",
+            "enum": [
+              "",
+              "on",
+              "off"
+            ],
+            "description": "The insert effect; empty: the server default."
+          }
+        }
+      },
+      "DialogOption": {
+        "type": "object",
+        "required": [
+          "value",
+          "label"
+        ],
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      },
+      "DialogField": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "options"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DialogOption"
+            }
+          }
+        }
+      },
+      "DiscSettingsDialog": {
+        "type": "object",
+        "description": "The Disc settings dialog: its fields and the saved values.",
+        "required": [
+          "title",
+          "editable",
+          "hasMenus",
+          "values",
+          "fields"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "editable": {
+            "type": "boolean"
+          },
+          "hasMenus": {
+            "type": "boolean"
+          },
+          "values": {
+            "$ref": "#/components/schemas/DiscSettings"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DialogField"
+            }
+          }
+        }
+      },
+      "DiscNames": {
+        "type": "object",
+        "description": "An administrator's names for a disc's titles and scenes.",
+        "properties": {
+          "titles": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "A title's name by its number."
+          },
+          "chapters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "description": "A scene's name by title number, then scene number."
+          }
+        }
+      },
+      "NamedScene": {
+        "type": "object",
+        "required": [
+          "n",
+          "name",
+          "placeholder"
+        ],
+        "properties": {
+          "n": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "placeholder": {
+            "type": "string"
+          }
+        }
+      },
+      "NamedTitle": {
+        "type": "object",
+        "required": [
+          "ttn",
+          "label",
+          "name",
+          "placeholder"
+        ],
+        "properties": {
+          "ttn": {
+            "type": "integer"
+          },
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedScene"
+            }
+          }
+        }
+      },
+      "DiscNamesDialog": {
+        "type": "object",
+        "description": "The Name titles and scenes dialog.",
+        "required": [
+          "title",
+          "editable",
+          "bonus",
+          "values"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "editable": {
+            "type": "boolean"
+          },
+          "film": {
+            "$ref": "#/components/schemas/NamedTitle"
+          },
+          "bonus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedTitle"
+            }
+          },
+          "values": {
+            "$ref": "#/components/schemas/DiscNames"
+          }
+        }
       }
     },
     "responses": {
