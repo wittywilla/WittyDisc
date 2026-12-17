@@ -307,7 +307,7 @@
             "name": "from",
             "in": "query",
             "required": false,
-            "description": "From, in seconds.",
+            "description": "From, in seconds (default 0).",
             "schema": {
               "type": "number"
             }
@@ -316,7 +316,7 @@
             "name": "to",
             "in": "query",
             "required": false,
-            "description": "To, in seconds.",
+            "description": "To, in seconds. Missing or not after from: two minutes after from. At most ten minutes after from.",
             "schema": {
               "type": "number"
             }
@@ -338,6 +338,16 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "description": "The disc's subtitles couldn't be read.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }

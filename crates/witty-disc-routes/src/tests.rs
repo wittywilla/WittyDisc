@@ -507,3 +507,49 @@ fn a_viewer_can_choose_a_stricter_cut_but_never_escape_the_limit() {
     assert_eq!(parental_level(4, 99), 4);
     assert_eq!(parental_level(0, -1), 0);
 }
+
+#[test]
+fn a_subtitles_window_is_two_minutes_unless_asked_and_never_more_than_ten() {
+    use crate::subs_window;
+    assert_eq!(subs_window(0.0, 0.0), (0.0, 120.0));
+    assert_eq!(subs_window(30.0, 90.0), (30.0, 90.0));
+    assert_eq!(subs_window(30.0, 10.0), (30.0, 150.0), "to before from");
+    assert_eq!(subs_window(0.0, 5000.0), (0.0, 600.0), "capped");
+    assert_eq!(subs_window(f64::NAN, f64::INFINITY), (0.0, 120.0));
+    assert_eq!(subs_window(-5.0, 0.0), (0.0, 120.0));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_disc_without_java_says_its_applications_are_gone() {
+    let closed = Arc::new(AtomicUsize::new(0));
+    let d = Arc::new(Discs::new(Limits::default()));
+    let (id, _, _) = d
+        .open(
+            5,
+            "42",
+            empty_disc(),
+            Prefs::default(),
+            Start::Disc,
+            opener(closed.clone()),
+        )
+        .await
+        .unwrap();
+    let e = d.get(&id).unwrap();
+    let poll = crate::manager::bdj_poll(&e, 0, std::time::Duration::from_millis(1))
+        .await
+        .unwrap();
+    assert!(poll.gone, "no applications to wait for");
+    assert!(
+        poll.presentation.is_some(),
+        "the player is told what shows now"
+    );
+    assert!(
+        crate::manager::bdj_frame(&e).await.unwrap().is_none(),
+        "no picture: a 404"
+    );
+    d.close(&id).await;
+    assert!(
+        crate::manager::bdj_frame(&e).await.is_err(),
+        "a closed session's frame is refused"
+    );
+}

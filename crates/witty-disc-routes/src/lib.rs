@@ -267,6 +267,26 @@ fn blob(kind: &'static str, cache: &'static str, b: Vec<u8>) -> Bytes {
     )
 }
 
+/// The longest window of subtitles one call reads, in seconds: they are read off the disc, and a window the
+/// size of a film would keep a drive busy for each call. A player asks as it goes.
+pub const MAX_SUBS_WINDOW: f64 = 600.0;
+
+/// The window a subtitles call reads: from 0 when `from` is not a number, two minutes when `to` is missing or not
+/// after `from`, and never more than [`MAX_SUBS_WINDOW`].
+pub fn subs_window(from: f64, to: f64) -> (f64, f64) {
+    let from = if from.is_finite() && from > 0.0 {
+        from
+    } else {
+        0.0
+    };
+    let to = if to.is_finite() && to > from {
+        to
+    } else {
+        from + 120.0
+    };
+    (from, to.min(from + MAX_SUBS_WINDOW))
+}
+
 /// A number from a path part that may end in `.png` or `.wav`, as the apps' addresses do.
 fn number(s: &str) -> i64 {
     s.split('.')
@@ -484,16 +504,14 @@ impl State {
         q: SubsQuery,
     ) -> Result<Json<Vec<SubEvent>>, Problem> {
         let e = self.session(&cx, &sid).await?;
-        let to = if q.to > q.from { q.to } else { q.from + 60.0 };
-        // A window is at most ten minutes: a player asks as it goes.
-        let to = to.min(q.from + 600.0);
+        let (from, to) = subs_window(q.from, q.to);
         let r = manager::run(&e, move |s| {
-            s.subtitles(q.ttn, q.stream, q.from, to)
+            s.subtitles(q.ttn, q.stream, from, to)
                 .map_err(|e| e.to_string())
         })
         .await?;
         r.map(Json)
-            .map_err(|e| Problem::new(500, "DISC500", "The subtitles couldn't be read", e))
+            .map_err(|e| Problem::new(400, "DISC400", "The subtitles couldn't be read", e))
     }
 
     async fn sub_pic(&self, cx: Cx, sid: String, key: String) -> Result<Bytes, Problem> {
