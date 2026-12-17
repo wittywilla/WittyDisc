@@ -313,9 +313,13 @@ fn the_contract_names_every_route_and_no_other() {
         .collect();
     let src = include_str!("lib.rs");
     let in_code: Vec<&str> = src
-        .split(".route(\"")
+        .split(".route(")
         .skip(1)
-        .map(|s| &s[..s.find('"').unwrap()])
+        .map(|s| {
+            // Formatting may put the path on the next line.
+            let s = s.trim_start().strip_prefix('"').expect("a route's path");
+            &s[..s.find('"').unwrap()]
+        })
         .collect();
     let mut a = in_doc.clone();
     a.sort_unstable();
