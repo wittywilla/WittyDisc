@@ -6,6 +6,11 @@
 // `node --test views/test` runs them.
 
 /** The item the dialog was opened for: the host gives it as `params.item`. */
+/** A theme token's name as a CSS variable: onAccent becomes on-accent. */
+export function cssName(name) {
+  return name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
+}
+
 export function itemOf(params) {
   const item = params?.item
   return typeof item === 'string' || typeof item === 'number' ? String(item) : ''
@@ -54,7 +59,11 @@ export function applyTheme(root, theme) {
   if (!theme) return
   root.dataset.mode = theme.mode === 'dark' ? 'dark' : 'light'
   for (const [name, value] of Object.entries(theme.tokens ?? {})) {
-    if (/^[a-z][a-z0-9-]*$/i.test(name)) root.style.setProperty(`--${name}`, String(value))
+    // The host's names are camelCase (onAccent); as CSS variables they are kebab-case (--on-accent), as bridge.js
+    // sets them. The radius is a number of pixels.
+    if (!/^[a-z][a-z0-9]*$/i.test(name)) continue
+    const css = name === 'radius' && typeof value === 'number' ? `${value}px` : String(value)
+    root.style.setProperty(`--${cssName(name)}`, css)
   }
 }
 
