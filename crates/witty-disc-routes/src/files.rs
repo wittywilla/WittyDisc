@@ -69,6 +69,12 @@ impl Image for HostFiles {
     }
 }
 
+/// Where a file sits in the disc: its path in the item's folder or image (BDMV/PLAYLIST/00001.mpls), or its
+/// name when the host gives no path (a single file).
+pub(crate) fn file_path(f: &host::ItemFile) -> &str {
+    if f.path.is_empty() { &f.name } else { &f.path }
+}
+
 /// Opens an item's disc from the host: an image file or a folder's files. Refuses an item that isn't one of
 /// `kinds`, or one the person can't see.
 pub async fn host_disc(
@@ -92,7 +98,7 @@ pub async fn host_disc(
         .files
         .iter()
         .map(|f| Listed {
-            path: f.name.clone(),
+            path: file_path(f).to_string(),
             size: f.size,
             reader: Arc::new(CachedImage::small(HostFiles::new(
                 host.clone(),

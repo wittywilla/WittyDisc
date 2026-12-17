@@ -562,3 +562,20 @@ fn only_the_person_who_opened_a_disc_uses_its_session() {
     assert!(!may_use(5, 0), "no one signed in");
     assert!(!may_use(0, 5), "the module's own session");
 }
+
+#[test]
+fn a_folder_discs_files_are_found_by_their_path_not_their_name() {
+    use crate::files::file_path;
+    let mut f = witty::host::ItemFile {
+        name: "00001.mpls".into(),
+        path: "BDMV/PLAYLIST/00001.mpls".into(),
+        ..Default::default()
+    };
+    assert_eq!(file_path(&f), "BDMV/PLAYLIST/00001.mpls");
+    f.path.clear();
+    assert_eq!(
+        file_path(&f),
+        "00001.mpls",
+        "a single file has only its name"
+    );
+}
