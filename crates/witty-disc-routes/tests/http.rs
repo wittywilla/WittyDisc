@@ -139,7 +139,16 @@ fn config() -> Config {
     Config {
         module: "test",
         kinds: &["disc"],
-        opener: Arc::new(|_, _, _| Ok(Box::new(Fake { serial: 0 }) as Box<dyn Session>)),
+        // A disc with an AACS key file is copy-protected: the engine refuses it, as a real one does.
+        opener: Arc::new(|fs, _, _| {
+            if fs.open("AACS/Unit_Key_RO.inf").is_ok() {
+                return Err(Box::new(RefusalError::new(
+                    CODE_PROTECTED,
+                    "This disc is copy-protected",
+                )) as BoxError);
+            }
+            Ok(Box::new(Fake { serial: 0 }) as Box<dyn Session>)
+        }),
         prefs: Arc::new(|_| Prefs::default()),
         streamer: Arc::new(Fixed),
         labels: StoredLabels::shared(),
@@ -210,6 +219,24 @@ fn merged(mut a: Value, b: Value) -> Value {
 }
 
 fn start() -> (tempfile::TempDir, WittyHost) {
+    start_with(|o| o)
+}
+
+/// A copy-protected disc, `item-50`: a disc folder with an AACS key file.
+fn protected(o: Options) -> Options {
+    o.item_files(
+        "item-50",
+        "discs",
+        "disc",
+        "Protected disc",
+        vec![
+            ("BDMV/index.bdmv".into(), b"INDX0200".to_vec()),
+            ("AACS/Unit_Key_RO.inf".into(), vec![0; 16]),
+        ],
+    )
+}
+
+fn start_with(more: impl FnOnce(Options) -> Options) -> (tempfile::TempDir, WittyHost) {
     let dir = tempfile::tempdir().unwrap();
     let mut paths = serde_json::Map::new();
     for (n, (method, path, params)) in ROUTES.iter().enumerate() {
@@ -259,7 +286,12 @@ fn start() -> (tempfile::TempDir, WittyHost) {
             .map(Into::into)
             .into(),
     )]);
-    let o = Options::new(dir.path(), c.manifest.unwrap(), c.routes, commands);
+    let o = more(Options::new(
+        dir.path(),
+        c.manifest.unwrap(),
+        c.routes,
+        commands,
+    ));
     (dir, WittyHost::start(o).unwrap())
 }
 
@@ -835,4 +867,24 @@ async fn an_item_that_is_not_a_disc_has_no_dialogs() {
         );
     }
     h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_protected_disc_is_refused_and_gets_no_chapter_picture() {
+    let (_dir, h) = start_with(protected);
+    let who = sam();
+    let a = call(
+        &h,
+        Some(&who),
+        "POST",
+        "/discs/item-50/sessions",
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(a.status, 403, "{:?}", String::from_utf8_lossy(&a.body));
+    assert_eq!(a.json()["code"], "DISC403");
+    let a = get(&h, &who, "/discs/item-50/thumb/1/1.jpg").await;
+    assert_eq!(a.status, 404);
+    // The unprotected disc beside it still opens.
+    assert!(!open(&h, &who).await.is_empty());
 }
