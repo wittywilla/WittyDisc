@@ -75,6 +75,23 @@ pub struct OpenRequest {
     /// The viewer turned off the disc's locks (no seeking, chapter skip, pause, audio, subtitle or angle change).
     #[serde(default)]
     pub ignore_locks: bool,
+    /// The DVD parental level (1 to 8) to play at, which chooses a disc's parental version of a film. It can be
+    /// stricter than the module's limit, never looser; 0 is the module's limit.
+    #[serde(default)]
+    pub parental: i64,
+}
+
+/// The parental level a session plays at: the one asked for when it is no looser than the module's `limit`
+/// (0 = no limit), otherwise the limit. A viewer can choose a stricter cut, never escape the limit.
+pub fn parental_level(limit: i64, asked: i64) -> i64 {
+    if !(1..=8).contains(&asked) {
+        return limit;
+    }
+    if limit > 0 && asked > limit {
+        limit
+    } else {
+        asked
+    }
 }
 
 /// What most calls answer.
@@ -267,7 +284,12 @@ impl State {
     /// what it plays, every time, as streams are.
     async fn session(&self, cx: &Cx, sid: &str) -> Result<Arc<manager::Entry>, Problem> {
         let e = self.discs.get(sid).ok_or_else(manager::expired)?;
-        if cx.host().get_item(&e.item).await.is_err() {
+        if cx
+            .host()
+            .get_item(&e.item, &host::GetItemParams::default())
+            .await
+            .is_err()
+        {
             return Err(manager::expired());
         }
         Ok(e)
@@ -287,6 +309,7 @@ impl State {
         prefs.wide = b.wide.unwrap_or(true);
         prefs.angle = b.angle;
         prefs.ignore_locks = b.ignore_locks;
+        prefs.dvd_parental = parental_level(prefs.dvd_parental, b.parental);
         let fs = host_disc(cx.host().clone(), &item, self.cfg.kinds).await?;
         let start = b.start.unwrap_or(Start::Disc);
         let (id, p, info) = self
@@ -367,7 +390,10 @@ impl State {
         if ttn < 1 || n < 1 {
             return Err(none());
         }
-        cx.host().get_item(&item).await.map_err(|_| none())?;
+        cx.host()
+            .get_item(&item, &host::GetItemParams::default())
+            .await
+            .map_err(|_| none())?;
         let chapters = match self.thumbs.get(&item, ttn) {
             Some(c) => c,
             None => {

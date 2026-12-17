@@ -537,6 +537,12 @@
           "ignoreLocks": {
             "type": "boolean",
             "description": "The viewer turned off the disc's locks. Left out, the session obeys them: a forbidden action changes nothing and the presentation's reason says why."
+          },
+          "parental": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8,
+            "description": "The DVD parental level to play at (1 to 8), choosing a disc's parental version of a film. Stricter than the module's limit is kept; looser is held to the limit. 0 or left out: the module's limit."
           }
         }
       },

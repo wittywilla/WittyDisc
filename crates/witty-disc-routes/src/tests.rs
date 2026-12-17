@@ -474,7 +474,7 @@ fn an_answer_names_its_chapters_as_the_contract_does() {
 #[test]
 fn an_open_request_reads_every_field_the_contract_names() {
     let doc: serde_json::Value = serde_json::from_str(CONTRACT).unwrap();
-    let body = r#"{"start":{"mode":"title","ttn":2,"chapter":3},"menuLanguage":"nl","audioLanguage":"en","subtitleLanguage":"de","wide":false,"angle":2,"ignoreLocks":true}"#;
+    let body = r#"{"start":{"mode":"title","ttn":2,"chapter":3},"menuLanguage":"nl","audioLanguage":"en","subtitleLanguage":"de","wide":false,"angle":2,"ignoreLocks":true,"parental":3}"#;
     let v: serde_json::Value = serde_json::from_str(body).unwrap();
     keys_in(&doc, "OpenRequest", &v);
     let names: Vec<&String> = doc["components"]["schemas"]["OpenRequest"]["properties"]
@@ -491,4 +491,19 @@ fn an_open_request_reads_every_field_the_contract_names() {
     assert!(r.ignore_locks && r.wide == Some(false) && r.angle == 2);
     let r: crate::OpenRequest = serde_json::from_str("{}").unwrap();
     assert!(!r.ignore_locks, "locks are obeyed unless turned off");
+}
+
+#[test]
+fn a_viewer_can_choose_a_stricter_cut_but_never_escape_the_limit() {
+    use crate::parental_level;
+    // No limit: the level asked for.
+    assert_eq!(parental_level(0, 6), 6);
+    // Stricter than the limit: kept.
+    assert_eq!(parental_level(4, 2), 2);
+    // Looser than the limit: held to it.
+    assert_eq!(parental_level(4, 8), 4);
+    // Nothing (or nonsense) asked: the limit.
+    assert_eq!(parental_level(4, 0), 4);
+    assert_eq!(parental_level(4, 99), 4);
+    assert_eq!(parental_level(0, -1), 0);
 }

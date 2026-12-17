@@ -7,7 +7,7 @@ use std::io;
 use std::sync::Arc;
 
 use witty::web::{HeaderMap, header};
-use witty::{HostClient, Problem};
+use witty::{HostClient, Problem, host};
 use witty_disc_fs::{CachedImage, DiscFs, Image, Listed, from_listed};
 
 /// One of an item's files, read a range at a time through the Host API (`readItemFile`, capability `media.read`).
@@ -50,7 +50,12 @@ impl Image for HostFiles {
         let body = self.rt.block_on(async {
             let r = self
                 .host
-                .read_item_file(&self.item, self.index, h)
+                .read_item_file(
+                    &self.item,
+                    self.index,
+                    &host::ReadItemFileParams::default(),
+                    h,
+                )
                 .await
                 .map_err(|p| io::Error::other(p.title))?;
             let b = http_body_util::BodyExt::collect(r.into_body())
@@ -72,7 +77,7 @@ pub async fn host_disc(
     kinds: &[&str],
 ) -> Result<Box<dyn DiscFs>, Problem> {
     let it = host
-        .get_item(item)
+        .get_item(item, &host::GetItemParams::default())
         .await
         .map_err(|_| Problem::new(404, "DISC404", "No such disc", ""))?;
     if !kinds.contains(&it.kind.as_str()) {
