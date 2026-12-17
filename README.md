@@ -1,6 +1,15 @@
 # WittyDisc
 
-Reads DVD and Blu-ray disc images without mounting them, and plays them in [WittyMediaServer](https://github.com/wittywilla/WittyMediaServer)'s web app. You don't open it yourself: WittyDVD and WittyBluray are built on it. Its web part (`web/`, built with WittyModule's `kit/web`) is the disc player they share in a browser, with Settings' DVDs and Blu-rays; developers can use the rest as a Rust library. WittyMediaServer's site is https://wittymediaserver.com.
+The Rust crates every disc engine and disc player shares. You don't open it yourself: WittyDVD, WittyBluray and WittyMediaPlayer are built on it, and it isn't a module of its own. WittyMediaServer's site is https://wittymediaserver.com.
+
+| Crate | What it is |
+|---|---|
+| `witty-isofs` | Reads files out of UDF and ISO 9660 disc images without mounting them (the table below) |
+| `witty-disc-fs` | One way to read a disc wherever it is: a folder, an image file, a drive, or an item's files a server hands over by range, with a small read cache |
+| `witty-disc-session` | The contract between a disc engine and a player: what to show now, which bytes to decode, where the buttons are, the viewer's preferences and refusals |
+| `witty-disc-routes` | The routes every app's disc player calls, served by a disc module for its engine, with the limits on open discs (16 on a server, 4 per account, 30 idle minutes). The contract is [`contract/disc-playback.openapi.json`](contract/disc-playback.openapi.json) |
+
+Nothing here unlocks copy protection: a scrambled DVD or an AACS Blu-ray is refused with a plain message.
 
 <!-- pictures -->
 

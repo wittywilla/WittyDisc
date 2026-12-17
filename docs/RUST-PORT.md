@@ -103,3 +103,39 @@ New in Rust: `manifest_is_the_modules_json` and `json_keeps_the_field_names_and_
 - Names that are not UTF-8 (ISO 9660 records, UDF 8-bit strings) are read with replacement characters, which
   is what Go's JSON encoder did to them on the way out.
 - Lookup upper-casing uses only one-character-to-one-character mappings, as Go's `strings.ToUpper` does.
+
+## 0.10: from a module to a library (2026-12-16)
+
+Decisions, each made without waiting as the owner asked, with why:
+
+1. **WittyDisc isn't a module any more.** `module.json`, `integration.json`, `sdui.json` and `sdui/` are gone. Its
+   crates are what WittyDVD, WittyBluray and WittyMediaPlayer share; API 7 shares code as crates, not modules.
+2. **The disc player belongs to the apps.** The web app and the Rust client draw it from the contract, the same on
+   every platform (TV apps too). A module view can't carry video or reach another module. `web/` moves into the
+   server's web app and leaves here.
+3. **One set of disc routes, `witty-disc-routes`,** replaces the server's `api_dvd.go` and the generic half of its
+   `dvdsession` and `bdsession` (the session table, limits and sweep). WittyDVD and WittyBluray mount it with their
+   engine's `Opener`. The engine-specific half (menus, VM steps) is in each engine's `Session`.
+4. **`witty-disc-fs`** lets one engine read a local disc (the player) and an item's files through the Host API
+   (the modules), so the engines need no file paths, which a module's sandbox doesn't give.
+5. **Contract v2:** `Start` (disc, menu, title, from, item), the viewer's region, parental and BD-J preferences,
+   pointer actions, `current()`, the BD-J view and poll (`Bdj`, polled without holding the session), `Info.hasMenus`
+   and `stereo3d`. The helper protocol (`Host`) is gone: nothing runs an engine as a helper.
+6. **Streams** come from the host's `transcode` with the presentation's byte ranges (`Streamer`); the host checks
+   the ranges lie inside the item's files and refuses scrambled ones.
+
+| Go (server) | Rust | Test |
+|---|---|---|
+| `dvdsession.whoMakesWay`, `bdsession` the same | `manager::who_makes_way` | `tests::opening_a_disc_only_evicts_your_own_first`, `tests::the_fifth_disc_of_an_account_closes_its_oldest` |
+| `Manager.sweep`, `sweepSoon` | `Discs::sweep`, `sweep_soon` | `tests::sweep_only_while_discs_are_open` |
+| `handleDVDOpen` (encrypted → 403) | `routes` `openDisc`, `manager::refusal` | `tests::protected_discs_are_refused_plainly` |
+| `handleDVDGet`, `Action`, `Close` | `getDiscSession`, `discAction`, `closeDiscSession` | `tests::open_act_and_close_a_disc` |
+| overlay, highlight, effect, sound, still, subs, sub, BD-J poll and frame | `discArt`, `discSound`, `discSubtitles`, `discSubPicture`, `discJavaPoll`, `discJavaFrame` | `tests::the_contract_names_every_route_and_no_other` |
+| presentation JSON | `witty-disc-session` types | `tests::the_contract_has_every_field_the_types_send` |
+
+## Windows handoff
+
+- Build and test: `cargo test --workspace` in `D:\WittyDev\Github\WittyDisc` (`ssh windows-pc`); CI runs it on
+  Windows too. `witty-disc-fs` reads files with `seek_read` there.
+- Not tried on Windows yet: opening a drive's device (`\\.\D:`) with `open_path`, which needs sector-aligned reads;
+  WittyMediaPlayer's session owns that test.
