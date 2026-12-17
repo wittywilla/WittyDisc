@@ -19,6 +19,7 @@ mod list;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;
 
@@ -26,7 +27,7 @@ pub use cache::CachedImage;
 pub use folder::FolderFs;
 pub use image::ImageFs;
 pub use list::{ListFs, Listed, from_listed};
-pub use witty_isofs::Image;
+pub use witty_isofs::{Extent, Image};
 
 /// A file of a disc.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +36,34 @@ pub struct Entry {
     pub path: String,
     /// Its size in bytes.
     pub size: i64,
+}
+
+/// Where a file's bytes lie, for a reader outside the engine (a demuxer, the host's transcoder).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    /// The file the offsets count in: the image for a disc image, else the file itself. For a disc the host
+    /// serves, this is the item's file name as the host lists it.
+    pub source: String,
+    /// The file's bytes in order. A `zero` extent is not recorded on the disc and reads as zeros.
+    pub extents: Vec<Extent>,
+}
+
+/// Paths looked up by [`key`], built once.
+#[derive(Debug, Default)]
+pub(crate) struct Index(HashMap<String, usize>);
+
+impl Index {
+    pub(crate) fn new(files: &[Entry]) -> Self {
+        let mut m = HashMap::with_capacity(files.len());
+        for (i, e) in files.iter().enumerate() {
+            m.entry(key(&e.path)).or_insert(i);
+        }
+        Self(m)
+    }
+
+    pub(crate) fn get(&self, path: &str) -> Option<usize> {
+        self.0.get(&key(path)).copied()
+    }
 }
 
 /// Where a disc's files come from.
@@ -48,10 +77,25 @@ pub trait DiscFs: Send + Sync {
     /// Whether the disc is one image (an `.iso`, `.img` or a drive) rather than loose files.
     fn is_image(&self) -> bool;
 
-    /// The entry for a path, found ignoring case.
+    /// The entry for a path, found ignoring case. Every reader here answers from an index built once.
     fn find(&self, path: &str) -> Option<&Entry> {
         let want = key(path);
         self.files().iter().find(|e| key(&e.path) == want)
+    }
+
+    /// How the disc's files are stored: `udf` or `iso9660` for an image (a bridge disc reads as `udf`), else
+    /// `folder`.
+    fn format(&self) -> &'static str {
+        "folder"
+    }
+
+    /// Where a file's bytes lie. Loose files are one extent of themselves; an image names its own ranges.
+    fn place(&self, path: &str) -> io::Result<Place> {
+        let e = self.find(path).ok_or_else(|| not_found(path))?;
+        Ok(Place {
+            source: e.path.clone(),
+            extents: vec![Extent::new(0, e.size)],
+        })
     }
 
     /// Whether a folder (such as `BDMV/STREAM`) has any file in it.
@@ -63,6 +107,15 @@ pub trait DiscFs: Send + Sync {
     /// A whole file, refused when it is bigger than `max` bytes. Disc tables are small; a file claiming more is
     /// damaged or hostile, and reading it would cost a small machine its memory.
     fn read_file(&self, path: &str, max: i64) -> io::Result<Vec<u8>> {
+        match self.read_file_partial(path, max)? {
+            (_, Some(err)) => Err(err),
+            (buf, None) => Ok(buf),
+        }
+    }
+
+    /// As much of a file as reads before a fault, and the fault. A table with a bad sector late in it is often
+    /// still usable; the engine decides. Refused outright when the file is bigger than `max`.
+    fn read_file_partial(&self, path: &str, max: i64) -> io::Result<(Vec<u8>, Option<io::Error>)> {
         let e = self.find(path).ok_or_else(|| not_found(path))?;
         if e.size > max {
             return Err(io::Error::new(
@@ -71,10 +124,22 @@ pub trait DiscFs: Send + Sync {
             ));
         }
         let r = self.open(path)?;
-        let mut buf = vec![0u8; usize::try_from(e.size).unwrap_or(0)];
-        let n = r.read_at(&mut buf, 0)?;
-        buf.truncate(n);
-        Ok(buf)
+        let size = usize::try_from(e.size).unwrap_or(0);
+        let mut buf = vec![0u8; size];
+        let mut got = 0;
+        while got < size {
+            match r.read_at(&mut buf[got..], got as i64) {
+                Ok(0) => break,
+                Ok(n) => got += n,
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+                Err(err) => {
+                    buf.truncate(got);
+                    return Ok((buf, Some(err)));
+                }
+            }
+        }
+        buf.truncate(got);
+        Ok((buf, None))
     }
 }
 

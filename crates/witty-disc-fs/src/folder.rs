@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use witty_isofs::Image;
 
-use crate::{DiscFs, Entry, key, not_found};
+use crate::{DiscFs, Entry, Index, not_found};
 
 /// How deep a disc's folders go. A Blu-ray's deepest is `BDMV/JAR/<id>/…`; more is not a disc.
 const MAX_DEPTH: usize = 8;
@@ -22,6 +22,7 @@ pub struct FolderFs {
     root: PathBuf,
     label: String,
     files: Vec<Entry>,
+    index: Index,
 }
 
 impl FolderFs {
@@ -38,6 +39,7 @@ impl FolderFs {
         Ok(Self {
             root: root.to_path_buf(),
             label,
+            index: Index::new(&files),
             files,
         })
     }
@@ -83,13 +85,12 @@ impl DiscFs for FolderFs {
         &self.files
     }
 
+    fn find(&self, path: &str) -> Option<&Entry> {
+        self.index.get(path).map(|i| &self.files[i])
+    }
+
     fn open(&self, path: &str) -> io::Result<Arc<dyn Image>> {
-        let want = key(path);
-        let e = self
-            .files
-            .iter()
-            .find(|e| key(&e.path) == want)
-            .ok_or_else(|| not_found(path))?;
+        let e = self.find(path).ok_or_else(|| not_found(path))?;
         let f = fs::File::open(self.root.join(&e.path))?;
         Ok(Arc::new(LocalFile(f)))
     }
@@ -127,6 +128,8 @@ impl Image for LocalFile {
                     off += n as u64;
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                // What read before a fault is kept; the next read, starting at the fault, reports it.
+                Err(_) if got > 0 => break,
                 Err(e) => return Err(e),
             }
         }

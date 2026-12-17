@@ -7,30 +7,35 @@ use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
-use witty_isofs::{Disc, Image};
+use witty_isofs::{Disc, Format, Image};
 
-use crate::{DiscFs, Entry, not_found};
+use crate::{DiscFs, Entry, Index, Place, not_found};
 
 /// A disc read out of one image with `witty-isofs` (UDF first, then ISO 9660).
 pub struct ImageFs {
     disc: Arc<Disc>,
     files: Vec<Entry>,
+    index: Index,
+    source: String,
 }
 
 impl ImageFs {
     /// Opens an image file or a drive's device.
     pub fn open(path: &Path) -> io::Result<Self> {
-        Ok(Self::from_disc(Disc::open(path).map_err(to_io)?))
+        let source = path.to_string_lossy().into_owned();
+        Ok(Self::from_disc(Disc::open(path).map_err(to_io)?, source))
     }
 
-    /// Indexes an image that isn't a local file, such as an item's file a host serves.
+    /// Indexes an image that isn't a local file, such as an item's file a host serves. `name` is the file's name
+    /// as the host lists it; [`DiscFs::place`] names it as the source.
     pub fn from_image(name: &str, image: impl Image + 'static, size: u64) -> io::Result<Self> {
         Ok(Self::from_disc(
             Disc::from_image(name, image, size).map_err(to_io)?,
+            name.to_string(),
         ))
     }
 
-    fn from_disc(disc: Disc) -> Self {
+    fn from_disc(disc: Disc, source: String) -> Self {
         let files = disc
             .files()
             .into_iter()
@@ -39,10 +44,12 @@ impl ImageFs {
                 path: f.path.clone(),
                 size: f.size,
             })
-            .collect();
+            .collect::<Vec<_>>();
         Self {
             disc: Arc::new(disc),
+            index: Index::new(&files),
             files,
+            source,
         }
     }
 
@@ -69,6 +76,8 @@ impl Image for ImageFile {
     fn read_at(&self, buf: &mut [u8], offset: i64) -> io::Result<usize> {
         match self.disc.read_at_file(&self.file, buf, offset) {
             (n, Ok(())) | (n, Err(witty_isofs::Error::Eof)) => Ok(n),
+            // What read before a fault is kept; the next read, starting at the fault, reports it.
+            (n, Err(_)) if n > 0 => Ok(n),
             (_, Err(e)) => Err(to_io(e)),
         }
     }
@@ -81,6 +90,29 @@ impl DiscFs for ImageFs {
 
     fn files(&self) -> &[Entry] {
         &self.files
+    }
+
+    fn find(&self, path: &str) -> Option<&Entry> {
+        self.index.get(path).map(|i| &self.files[i])
+    }
+
+    fn format(&self) -> &'static str {
+        match self.disc.format {
+            Format::Udf => "udf",
+            Format::Iso9660 => "iso9660",
+        }
+    }
+
+    fn place(&self, path: &str) -> io::Result<Place> {
+        let f = self
+            .disc
+            .find(path)
+            .filter(|f| !f.is_dir)
+            .ok_or_else(|| not_found(path))?;
+        Ok(Place {
+            source: self.source.clone(),
+            extents: f.extents.clone(),
+        })
     }
 
     fn open(&self, path: &str) -> io::Result<Arc<dyn Image>> {

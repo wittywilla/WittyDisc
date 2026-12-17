@@ -183,3 +183,92 @@ fn image_names() {
     assert!(!is_image_name("c.vob"));
     assert_eq!(key("\\video_ts//./vts_01_0.ifo/"), "VIDEO_TS/VTS_01_0.IFO");
 }
+
+#[test]
+fn places_name_the_file_the_bytes_are_in() {
+    // A served image: the file's bytes are a range of the item's image file.
+    let img = dvd_iso();
+    let size = img.len() as i64;
+    let d = from_listed(
+        "x",
+        vec![Listed {
+            path: "Films/disc.ISO".into(),
+            size,
+            reader: Arc::new(img),
+        }],
+    )
+    .unwrap();
+    assert_eq!(d.format(), "iso9660");
+    let p = d.place("video_ts/video_ts.ifo").unwrap();
+    assert_eq!(p.source, "Films/disc.ISO");
+    assert_eq!(p.extents, vec![Extent::new(30 * S as i64, 4)]);
+
+    // A served folder: each file is its own source, named as the host listed it.
+    let d = from_listed(
+        "Film",
+        vec![Listed {
+            path: "Film/VIDEO_TS/VTS_01_1.VOB".into(),
+            size: 2,
+            reader: Arc::new(b"bb".to_vec()),
+        }],
+    )
+    .unwrap();
+    assert_eq!(d.format(), "folder");
+    let p = d.place("VIDEO_TS/vts_01_1.vob").unwrap();
+    assert_eq!(p.source, "Film/VIDEO_TS/VTS_01_1.VOB");
+    assert_eq!(p.extents, vec![Extent::new(0, 2)]);
+    assert_eq!(
+        d.place("missing").unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+}
+
+/// Reads fine up to a bad spot, then faults.
+struct Faulty(Vec<u8>, usize);
+
+impl Image for Faulty {
+    fn read_at(&self, buf: &mut [u8], offset: i64) -> io::Result<usize> {
+        let at = offset as usize;
+        if at >= self.1 {
+            return Err(io::Error::other("bad sector"));
+        }
+        let n = buf.len().min(self.1 - at);
+        buf[..n].copy_from_slice(&self.0[at..at + n]);
+        Ok(n)
+    }
+}
+
+#[test]
+fn a_table_with_a_bad_sector_late_in_it_keeps_what_read() {
+    let data: Vec<u8> = (0..4096u32).map(|i| i as u8).collect();
+    let d = from_listed(
+        "x",
+        vec![Listed {
+            path: "VIDEO_TS/VTS_01_0.IFO".into(),
+            size: 4096,
+            reader: Arc::new(Faulty(data.clone(), 3000)),
+        }],
+    )
+    .unwrap();
+    let (got, err) = d.read_file_partial("VIDEO_TS/VTS_01_0.IFO", 8192).unwrap();
+    assert_eq!(got, data[..3000]);
+    assert_eq!(err.unwrap().to_string(), "bad sector");
+    // A whole read refuses the damaged file rather than handing back a short one.
+    assert_eq!(
+        d.read_file("VIDEO_TS/VTS_01_0.IFO", 8192)
+            .unwrap_err()
+            .to_string(),
+        "bad sector"
+    );
+}
+
+#[test]
+fn a_video_ts_folder_is_labelled_with_the_disc_around_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let disc = dir.path().join("My Disc");
+    fs::create_dir_all(disc.join("VIDEO_TS")).unwrap();
+    fs::write(disc.join("VIDEO_TS/VIDEO_TS.IFO"), b"x").unwrap();
+    let d = open_path(disc.join("VIDEO_TS")).unwrap();
+    assert_eq!(d.label(), "My Disc");
+    assert_eq!(d.files()[0].path, "VIDEO_TS/VIDEO_TS.IFO");
+}

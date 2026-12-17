@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use witty_isofs::Image;
 
-use crate::{DiscFs, Entry, ImageFs, is_image_name, key, not_found};
+use crate::{DiscFs, Entry, Extent, ImageFs, Index, Place, is_image_name, not_found};
 
 /// One file of a listed disc.
 #[derive(Clone)]
@@ -25,6 +25,9 @@ pub struct Listed {
 pub struct ListFs {
     label: String,
     files: Vec<Entry>,
+    index: Index,
+    /// Each file's path as it was listed, before the common folder came off.
+    listed: Vec<String>,
     readers: Vec<Arc<dyn Image>>,
 }
 
@@ -35,6 +38,7 @@ impl ListFs {
         let strip = common_root(&files);
         let mut entries = Vec::with_capacity(files.len());
         let mut readers = Vec::with_capacity(files.len());
+        let mut listed = Vec::with_capacity(files.len());
         for f in files {
             let p = f.path.replace('\\', "/");
             let p = p
@@ -47,10 +51,13 @@ impl ListFs {
                 size: f.size,
             });
             readers.push(f.reader);
+            listed.push(f.path);
         }
         Self {
             label: label.to_string(),
+            index: Index::new(&entries),
             files: entries,
+            listed,
             readers,
         }
     }
@@ -82,13 +89,20 @@ impl DiscFs for ListFs {
     }
 
     fn open(&self, path: &str) -> io::Result<Arc<dyn Image>> {
-        let want = key(path);
-        let i = self
-            .files
-            .iter()
-            .position(|e| key(&e.path) == want)
-            .ok_or_else(|| not_found(path))?;
+        let i = self.index.get(path).ok_or_else(|| not_found(path))?;
         Ok(self.readers[i].clone())
+    }
+
+    fn find(&self, path: &str) -> Option<&Entry> {
+        self.index.get(path).map(|i| &self.files[i])
+    }
+
+    fn place(&self, path: &str) -> io::Result<Place> {
+        let i = self.index.get(path).ok_or_else(|| not_found(path))?;
+        Ok(Place {
+            source: self.listed[i].clone(),
+            extents: vec![Extent::new(0, self.files[i].size)],
+        })
     }
 
     fn is_image(&self) -> bool {
