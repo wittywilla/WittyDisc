@@ -101,6 +101,11 @@ impl Session for Fake {
         Info {
             kind: "dvd".into(),
             has_menus: true,
+            titles: vec![TitleInfo {
+                n: 1,
+                chapters: 3,
+                ..Default::default()
+            }],
             ..Default::default()
         }
     }
@@ -111,6 +116,12 @@ impl Session for Fake {
         } else {
             "menu"
         };
+        // Chapter 2 is behind a parental limit; the others start 10 s apart.
+        let start_sec = match how {
+            Start::Title { chapter: 2, .. } => return Presentation::default(),
+            Start::Title { chapter, .. } => *chapter as f64 * 10.0,
+            _ => 0.0,
+        };
         Presentation {
             kind: kind.into(),
             serial: self.serial,
@@ -118,6 +129,7 @@ impl Session for Fake {
                 kind: "clip".into(),
                 token: "t1".into(),
                 audio: 0x80,
+                start_sec,
                 ..Default::default()
             }),
             ..Default::default()
@@ -405,4 +417,45 @@ fn the_contract_has_every_field_the_types_send() {
         ..Default::default()
     };
     keys_in(&doc, "SubEvent", &serde_json::to_value(&ev).unwrap());
+}
+
+#[test]
+fn each_chapter_is_found_by_starting_the_title_there() {
+    let mut s = Fake {
+        closed: Arc::new(AtomicUsize::new(0)),
+        serial: 0,
+    };
+    let c = crate::thumbs::chapters_of(&mut s, 1);
+    let at: Vec<Option<f64>> = c.iter().map(|x| x.as_ref().map(|(_, at)| *at)).collect();
+    assert_eq!(at, vec![Some(10.0), None, Some(30.0)]);
+    // A title the disc doesn't have has no chapters.
+    assert!(crate::thumbs::chapters_of(&mut s, 9).is_empty());
+}
+
+#[test]
+fn only_the_last_few_titles_chapters_are_kept() {
+    let t = crate::thumbs::Thumbs::default();
+    for ttn in 1..=5 {
+        t.put("disc", ttn, Arc::new(vec![]));
+    }
+    assert!(t.get("disc", 1).is_none());
+    assert!(t.get("disc", 2).is_some());
+    assert!(t.get("disc", 5).is_some());
+    assert!(t.get("other", 5).is_none());
+}
+
+#[test]
+fn an_answer_names_its_chapters_as_the_contract_does() {
+    let doc: serde_json::Value = serde_json::from_str(CONTRACT).unwrap();
+    let a = crate::Answer {
+        session_id: "s".into(),
+        presentation: Presentation::default(),
+        stream: Some(Stream {
+            url: "/u".into(),
+            token: "t".into(),
+        }),
+        info: Some(Info::default()),
+        chapter_names: vec!["Opening".into()],
+    };
+    keys_in(&doc, "Answer", &serde_json::to_value(&a).unwrap());
 }

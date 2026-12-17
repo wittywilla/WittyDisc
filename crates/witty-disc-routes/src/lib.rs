@@ -14,6 +14,7 @@
 mod files;
 mod manager;
 mod stream;
+mod thumbs;
 
 #[cfg(test)]
 mod tests;
@@ -27,7 +28,8 @@ use witty_disc_session::{Action, Info, Opener, Prefs, Presentation, Start, SubEv
 
 pub use files::{HostFiles, host_disc};
 pub use manager::{Discs, Limits};
-pub use stream::{Stream, StreamOptions, Streamer};
+pub use stream::{Picture, Stream, StreamOptions, Streamer};
+pub use thumbs::Labels;
 
 /// What a disc module tells the routes.
 #[derive(Clone)]
@@ -40,8 +42,10 @@ pub struct Config {
     pub opener: Opener,
     /// The module's settings as a session's preferences (region, parental limits, languages, low power).
     pub prefs: Arc<dyn Fn(&host::Settings) -> Prefs + Send + Sync>,
-    /// Makes a title's bytes into a stream for the apps.
+    /// Makes a title's bytes into a stream for the apps, and a chapter's picture.
     pub streamer: Arc<dyn Streamer>,
+    /// The chapters' names an administrator gave, when the module keeps any.
+    pub labels: Option<Arc<dyn Labels>>,
     /// The limits on open discs.
     pub limits: Limits,
 }
@@ -84,12 +88,19 @@ pub struct Answer {
     /// The disc, with the answer to an open call.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub info: Option<Info>,
+    /// The playing title's chapter names, when the module has any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub chapter_names: Vec<String>,
 }
 
 /// The routes, to give `witty::Module::routes` (merged with the module's own).
 pub fn routes(cfg: Config) -> Router {
     let discs = Arc::new(Discs::new(cfg.limits));
-    let st = Arc::new(State { cfg, discs });
+    let st = Arc::new(State {
+        cfg,
+        discs,
+        thumbs: thumbs::Thumbs::default(),
+    });
     let s = |st: &Arc<State>| st.clone();
     Router::new()
         .route(
@@ -98,6 +109,15 @@ pub fn routes(cfg: Config) -> Router {
                 let st = s(&st);
                 move |cx: Cx, Path(item): Path<String>, Json(b): Json<OpenRequest>| async move {
                     st.open(cx, item, b).await
+                }
+            }),
+        )
+        .route(
+            "/discs/{item}/thumb/{ttn}/{n}",
+            get({
+                let st = s(&st);
+                move |cx: Cx, Path((item, ttn, n)): Path<(String, i64, String)>| async move {
+                    st.thumb(cx, item, ttn, n).await
                 }
             }),
         )
@@ -212,6 +232,7 @@ struct Since {
 struct State {
     cfg: Config,
     discs: Arc<Discs>,
+    thumbs: thumbs::Thumbs,
 }
 
 type Bytes = ([(header::HeaderName, &'static str); 2], Vec<u8>);
@@ -273,11 +294,13 @@ impl State {
             )
             .await?;
         let stream = self.stream(&cx, &id, &p).await?;
+        let chapter_names = self.names(&cx, &item, &p).await;
         Ok(Json(Answer {
             session_id: id,
             presentation: p,
             stream,
             info: Some(info),
+            chapter_names,
         }))
     }
 
@@ -295,12 +318,73 @@ impl State {
 
     async fn answer(&self, cx: &Cx, sid: String, p: Presentation) -> Result<Json<Answer>, Problem> {
         let stream = self.stream(cx, &sid, &p).await?;
+        let item = self
+            .discs
+            .get(&sid)
+            .map(|e| e.item.clone())
+            .unwrap_or_default();
+        let chapter_names = self.names(cx, &item, &p).await;
         Ok(Json(Answer {
             session_id: sid,
             presentation: p,
             stream,
             info: None,
+            chapter_names,
         }))
+    }
+
+    /// The names of the chapters of the title showing, if the module keeps any.
+    async fn names(&self, cx: &Cx, item: &str, p: &Presentation) -> Vec<String> {
+        match (&self.cfg.labels, &p.title) {
+            (Some(l), Some(t)) if !item.is_empty() => l.chapter_names(cx, item, t.ttn).await,
+            _ => Vec::new(),
+        }
+    }
+
+    /// A picture of chapter `n` of title `ttn`. The item is checked on every call, as streams are; where each
+    /// chapter begins is kept for the last few titles, so a page of scenes opens its disc once.
+    async fn thumb(&self, cx: Cx, item: String, ttn: i64, n: String) -> Result<Bytes, Problem> {
+        let none = || Problem::new(404, "DISC404", "No such picture", "");
+        let n = number(&n);
+        if ttn < 1 || n < 1 {
+            return Err(none());
+        }
+        cx.host().get_item(&item).await.map_err(|_| none())?;
+        let chapters = match self.thumbs.get(&item, ttn) {
+            Some(c) => c,
+            None => {
+                let _one = self.thumbs.one.lock().await;
+                match self.thumbs.get(&item, ttn) {
+                    Some(c) => c,
+                    None => {
+                        let fs = host_disc(cx.host().clone(), &item, self.cfg.kinds)
+                            .await
+                            .map_err(|_| none())?;
+                        let settings = cx.host().get_settings().await?;
+                        let prefs = (self.cfg.prefs)(&settings);
+                        let opener = self.cfg.opener.clone();
+                        let found = tokio::task::spawn_blocking(move || {
+                            // A copy-protected disc is refused here, and gets no picture.
+                            let mut s = opener(fs, false, prefs).ok()?;
+                            let c = thumbs::chapters_of(s.as_mut(), ttn);
+                            let _ = s.close();
+                            Some(c)
+                        })
+                        .await
+                        .ok()
+                        .flatten()
+                        .ok_or_else(none)?;
+                        let c: thumbs::Chapters = Arc::new(found);
+                        self.thumbs.put(&item, ttn, c.clone());
+                        c
+                    }
+                }
+            }
+        };
+        let idx = usize::try_from(n - 1).map_err(|_| none())?;
+        let (media, at) = chapters.get(idx).cloned().flatten().ok_or_else(none)?;
+        let jpg = self.cfg.streamer.still(&cx, &item, &media, at).await?;
+        Ok(blob("image/jpeg", "private, max-age=86400", jpg))
     }
 
     async fn current(&self, cx: Cx, sid: String) -> Result<Json<Answer>, Problem> {

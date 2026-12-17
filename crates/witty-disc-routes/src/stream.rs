@@ -57,7 +57,14 @@ pub trait Streamer: Send + Sync {
         media: &'a Media,
         opts: StreamOptions,
     ) -> Started<'a>;
+
+    /// A JPEG of `media`'s picture at `at` seconds, for a chapter's picture. The host makes it (`transcode` with
+    /// `still`), checked and refused as a stream is.
+    fn still<'a>(&'a self, cx: &'a Cx, item: &'a str, media: &'a Media, at: f64) -> Picture<'a>;
 }
+
+/// The answer of [`Streamer::still`]: a JPEG.
+pub type Picture<'a> = Pin<Box<dyn Future<Output = Result<Vec<u8>, Problem>> + Send + 'a>>;
 
 /// The options a presentation's media asks for.
 pub fn options(media: &Media, p: &Presentation, low_power: bool) -> StreamOptions {

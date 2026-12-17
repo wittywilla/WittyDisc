@@ -457,6 +457,58 @@
           }
         }
       }
+    },
+    "/discs/{item}/thumb/{ttn}/{n}": {
+      "get": {
+        "operationId": "discChapterPicture",
+        "summary": "A picture of a title's chapter, from its first moment: for the seek bar and a disc page's scenes.",
+        "description": "Anyone who may see the item. A copy-protected disc, a title or chapter that isn't there, or an item that isn't this module's disc answers 404. Pictures are made one at a time, so a slow machine is never asked for many at once.",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The disc's item id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ttn",
+            "in": "path",
+            "required": true,
+            "description": "The title number, from 1.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "description": "The chapter number, from 1; may end in .jpg.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture.",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "image/jpeg"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -598,6 +650,13 @@
           },
           "info": {
             "$ref": "#/components/schemas/Info"
+          },
+          "chapterNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the playing title's chapters, in order, when the module has any (an administrator's labels). Empty names are unnamed chapters. Absent when there are none."
           }
         },
         "required": [
@@ -609,7 +668,8 @@
         "type": "object",
         "properties": {
           "url": {
-            "type": "string"
+            "type": "string",
+            "description": "Where to play it: a path from the server root, starting with /. The host makes it; the module passes it on unchanged."
           },
           "token": {
             "type": "string"
