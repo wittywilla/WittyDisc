@@ -122,3 +122,16 @@ fn json_keeps_the_field_names_and_omissions() {
     let a: Action = serde_json::from_str(r#"{"type":"key","key":"up","positionSec":1.5}"#).unwrap();
     assert!(a.kind == "key" && a.key == "up" && a.position_sec == 1.5);
 }
+
+/// DSC-039: nothing here decrypts. No crate of the workspace uses a decryption library, and a protected disc is
+/// refused in plain words.
+#[test]
+fn nothing_here_decrypts() {
+    let lock = include_str!("../../../Cargo.lock").to_lowercase();
+    for name in ["dvdcss", "aacs", "bdplus", "css-auth", "libmmbd"] {
+        assert!(!lock.contains(name), "{name} is in Cargo.lock");
+    }
+    for msg in [MSG_DVD_PROTECTED, MSG_BLURAY_PROTECTED] {
+        assert!(msg.contains("Nothing here unlocks copy protection"), "{msg}");
+    }
+}
