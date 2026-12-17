@@ -132,6 +132,9 @@ fn nothing_here_decrypts() {
         assert!(!lock.contains(name), "{name} is in Cargo.lock");
     }
     for msg in [MSG_DVD_PROTECTED, MSG_BLURAY_PROTECTED] {
-        assert!(msg.contains("Nothing here unlocks copy protection"), "{msg}");
+        assert!(
+            msg.contains("Nothing here unlocks copy protection"),
+            "{msg}"
+        );
     }
 }
