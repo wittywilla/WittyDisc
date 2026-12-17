@@ -553,3 +553,12 @@ async fn a_disc_without_java_says_its_applications_are_gone() {
         "a closed session's frame is refused"
     );
 }
+
+#[test]
+fn only_the_person_who_opened_a_disc_uses_its_session() {
+    use crate::may_use;
+    assert!(may_use(5, 5));
+    assert!(!may_use(5, 6), "another profile with the id");
+    assert!(!may_use(5, 0), "no one signed in");
+    assert!(!may_use(0, 5), "the module's own session");
+}
