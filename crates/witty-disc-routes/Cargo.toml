@@ -19,6 +19,10 @@ getrandom = "0.4"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "time", "sync", "macros", "test-util"] }
+witty-host = { git = "https://github.com/wittywilla/WittyModule", rev = "4c17fc0" }
+witty-manifest = { git = "https://github.com/wittywilla/WittyModule", rev = "4c17fc0" }
+axum = "0.8"
+tempfile = "3"
 
 [lints]
 workspace = true

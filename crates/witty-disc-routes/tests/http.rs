@@ -1,0 +1,580 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 WittyWilla and contributors
+
+//! The routes over HTTP, through the SDK's own in-process host: the test binary is also the module (`child`), and
+//! the tests call it as an app would, as a person, and see the status, headers and refusals an app sees. The disc
+//! is the host's disc folder `item-7`; its engine is a fake that answers the same for every disc.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use axum::{
+    body::{Body, to_bytes},
+    http::Request,
+};
+use serde_json::{Value, json};
+use witty::{Module, module::Person};
+use witty_disc_routes::{
+    Config, Limits, Picture, Started, Stream, StreamOptions, Streamer, routes,
+};
+use witty_disc_session::*;
+use witty_host::{Options, WittyHost, people};
+
+const PNG: &[u8] = b"\x89PNG-art";
+const WAV: &[u8] = b"RIFF-wav";
+const JPG: &[u8] = b"\xff\xd8still";
+
+/// An engine that needs no disc: one title of three chapters, and art, a sound and a subtitle picture under the
+/// number 1 (the key `k1`), nothing under any other. Subtitles of stream 99 can't be read.
+struct Fake {
+    serial: i64,
+}
+
+impl Session for Fake {
+    fn info(&self) -> Info {
+        Info {
+            kind: "dvd".into(),
+            has_menus: true,
+            titles: vec![TitleInfo {
+                n: 1,
+                chapters: 3,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+    fn start(&mut self, how: &Start) -> Presentation {
+        self.serial += 1;
+        let start_sec = match how {
+            Start::Title { chapter, .. } => *chapter as f64 * 10.0,
+            _ => 0.0,
+        };
+        Presentation {
+            kind: "menu".into(),
+            serial: self.serial,
+            media: Some(Media {
+                kind: "clip".into(),
+                token: "t1".into(),
+                start_sec,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+    fn current(&self) -> Presentation {
+        Presentation {
+            kind: "menu".into(),
+            serial: self.serial,
+            ..Default::default()
+        }
+    }
+    fn do_action(&mut self, _: Action) -> Presentation {
+        self.serial += 1;
+        self.current()
+    }
+    fn locate(&mut self, _: f64) -> Result<Location, BoxError> {
+        Ok(Location::default())
+    }
+    fn art(&mut self, art: i64, _: &str, _: i64, _: i64) -> Option<Vec<u8>> {
+        (art == 1).then(|| PNG.to_vec())
+    }
+    fn sound(&mut self, id: i64) -> Option<Vec<u8>> {
+        (id == 1).then(|| WAV.to_vec())
+    }
+    fn subtitles(
+        &mut self,
+        _: i64,
+        stream: i64,
+        _: f64,
+        _: f64,
+    ) -> Result<Vec<SubEvent>, BoxError> {
+        if stream == 99 {
+            return Err("unreadable".into());
+        }
+        Ok(vec![SubEvent {
+            start: 1.0,
+            end: 2.0,
+            ..Default::default()
+        }])
+    }
+    fn sub_pic(&mut self, key: &str) -> Option<Vec<u8>> {
+        (key == "k1").then(|| PNG.to_vec())
+    }
+    fn close(&mut self) -> Result<(), BoxError> {
+        Ok(())
+    }
+}
+
+struct Fixed;
+
+impl Streamer for Fixed {
+    fn stream<'a>(
+        &'a self,
+        _: &'a witty::Cx,
+        _: &'a str,
+        media: &'a Media,
+        _: StreamOptions,
+    ) -> Started<'a> {
+        let token = media.token.clone();
+        Box::pin(async move {
+            Ok(Stream {
+                url: "/hls/fixed".into(),
+                token,
+            })
+        })
+    }
+    fn still<'a>(&'a self, _: &'a witty::Cx, _: &'a str, _: &'a Media, _: f64) -> Picture<'a> {
+        Box::pin(async { Ok(JPG.to_vec()) })
+    }
+}
+
+fn config() -> Config {
+    Config {
+        module: "test",
+        kinds: &["disc"],
+        opener: Arc::new(|_, _, _| Ok(Box::new(Fake { serial: 0 }) as Box<dyn Session>)),
+        prefs: Arc::new(|_| Prefs::default()),
+        streamer: Arc::new(Fixed),
+        labels: None,
+        limits: Limits::default(),
+    }
+}
+
+/// Not a test: the module. Without the variable it does nothing.
+#[tokio::test]
+async fn child() {
+    if std::env::var(witty::env::PROCESS).is_err() {
+        return;
+    }
+    let _ = Module::new().routes(routes(config())).run().await;
+}
+
+/// Every route of the module, as the manifest's routes document says them.
+const ROUTES: [(&str, &str, &[&str]); 11] = [
+    ("post", "/discs/{item}/sessions", &["item"]),
+    (
+        "get",
+        "/discs/{item}/thumb/{ttn}/{n}",
+        &["item", "ttn", "n"],
+    ),
+    ("get", "/sessions/{sid}", &["sid"]),
+    ("delete", "/sessions/{sid}", &["sid"]),
+    ("post", "/sessions/{sid}/action", &["sid"]),
+    (
+        "get",
+        "/sessions/{sid}/art/{art}/{kind}/{n}",
+        &["sid", "art", "kind", "n"],
+    ),
+    ("get", "/sessions/{sid}/sound/{id}", &["sid", "id"]),
+    ("get", "/sessions/{sid}/subs", &["sid"]),
+    ("get", "/sessions/{sid}/subpic/{key}", &["sid", "key"]),
+    ("get", "/sessions/{sid}/bdj", &["sid"]),
+    ("get", "/sessions/{sid}/bdj/frame", &["sid"]),
+];
+
+fn start() -> (tempfile::TempDir, WittyHost) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut paths = serde_json::Map::new();
+    for (n, (method, path, params)) in ROUTES.iter().enumerate() {
+        let params: Vec<Value> = params
+            .iter()
+            .map(|p| json!({"name": p, "in": "path", "required": true, "schema": {"type": "string"}}))
+            .collect();
+        let op = json!({"operationId": format!("op{n}"), "x-witty-auth": "user", "parameters": params,
+            "responses": {"200": {"description": "x"}}});
+        paths
+            .entry(path.to_string())
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .unwrap()
+            .insert(method.to_string(), op);
+    }
+    let routes =
+        json!({"openapi": "3.1.0", "info": {"title": "T", "version": "1"}, "paths": paths});
+    let manifest = json!({"id": "test", "name": "Test", "version": "1.0.0-alpha", "publisher": "someone", "license": "MIT",
+        "status": "stable", "api": "7", "server": ">=0.10.0-alpha", "routes": "api.json",
+        "processes": {"main": {"limits": {"memory": "100MB", "cpu": 1}}},
+        "permissions": [{"capability": "library.read", "why": "The test needs it."},
+                        {"capability": "media.read", "why": "The test needs it."}]});
+    for (name, text) in [
+        ("witty.json", manifest.to_string()),
+        ("api.json", routes.to_string()),
+    ] {
+        std::fs::write(dir.path().join(name), text).unwrap();
+    }
+    std::fs::create_dir_all(dir.path().join("data-in")).unwrap();
+    let c = witty_manifest::check(dir.path(), None);
+    assert!(
+        c.found.is_empty(),
+        "{}",
+        c.found.iter().map(ToString::to_string).collect::<String>()
+    );
+    let exe = std::env::current_exe()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let commands = BTreeMap::from([(
+        "main".to_owned(),
+        [&exe, "--exact", "child", "--nocapture"]
+            .map(Into::into)
+            .into(),
+    )]);
+    let o = Options::new(dir.path(), c.manifest.unwrap(), c.routes, commands);
+    (dir, WittyHost::start(o).unwrap())
+}
+
+/// What an app sees of an answer: status, content type, cache control and body.
+struct Seen {
+    status: u16,
+    kind: Option<String>,
+    cache: Option<String>,
+    body: Vec<u8>,
+}
+
+impl Seen {
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap_or_else(|_| panic!("not JSON: {:?}", self.body))
+    }
+}
+
+async fn call(
+    h: &WittyHost,
+    who: Option<&Person>,
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+) -> Seen {
+    let mut r = Request::builder().method(method).uri(path);
+    let body = match body {
+        Some(b) => {
+            r = r.header("content-type", "application/json");
+            Body::from(b.to_string())
+        }
+        None => Body::empty(),
+    };
+    match h.request(who, r.body(body).unwrap()).await {
+        Err(p) => Seen {
+            status: p.status,
+            kind: None,
+            cache: None,
+            body: vec![],
+        },
+        Ok(a) => {
+            let header = |n: &str| {
+                a.headers()
+                    .get(n)
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_owned)
+            };
+            let (kind, cache, status) = (
+                header("content-type"),
+                header("cache-control"),
+                a.status().as_u16(),
+            );
+            Seen {
+                status,
+                kind,
+                cache,
+                body: to_bytes(a.into_body(), usize::MAX).await.unwrap().to_vec(),
+            }
+        }
+    }
+}
+
+async fn get(h: &WittyHost, who: &Person, path: &str) -> Seen {
+    call(h, Some(who), "GET", path, None).await
+}
+
+/// Opens `item-7` for `who`; the session id.
+async fn open(h: &WittyHost, who: &Person) -> String {
+    let a = call(
+        h,
+        Some(who),
+        "POST",
+        "/discs/item-7/sessions",
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
+    a.json()["sessionId"].as_str().unwrap().to_owned()
+}
+
+fn sam() -> Person {
+    people()[1].clone()
+}
+
+fn robin() -> Person {
+    people()[2].clone()
+}
+
+const HOUR: &str = "private, max-age=3600";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn open_answers_the_session_the_presentation_and_the_disc() {
+    let (_d, h) = start();
+    let a = call(
+        &h,
+        Some(&sam()),
+        "POST",
+        "/discs/item-7/sessions",
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(a.status, 200);
+    let v = a.json();
+    assert_eq!(v["sessionId"].as_str().unwrap().len(), 32);
+    assert_eq!(v["presentation"]["kind"], "menu");
+    assert_eq!(v["info"]["kind"], "dvd");
+    assert_eq!(
+        v["stream"]["url"], "/hls/fixed",
+        "the presentation's clip is a stream"
+    );
+    h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn open_refuses_an_item_that_is_not_a_disc_or_does_not_exist() {
+    let (_d, h) = start();
+    let who = sam();
+    // item-1 is a film: not one of this module's kinds.
+    let film = call(
+        &h,
+        Some(&who),
+        "POST",
+        "/discs/item-1/sessions",
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(film.status, 400);
+    let none = call(
+        &h,
+        Some(&who),
+        "POST",
+        "/discs/item-404/sessions",
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(none.status, 404);
+    h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_with_no_person_is_refused() {
+    let (_d, h) = start();
+    let a = call(&h, None, "POST", "/discs/item-7/sessions", Some(json!({}))).await;
+    assert!(a.status == 401 || a.status == 403, "{}", a.status);
+    h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn get_session_answers_the_presentation_then_delete_ends_it() {
+    let (_d, h) = start();
+    let who = sam();
+    let sid = open(&h, &who).await;
+    let p = format!("/sessions/{sid}");
+    let a = get(&h, &who, &p).await;
+    assert_eq!(a.status, 200);
+    assert_eq!(a.json()["presentation"]["kind"], "menu");
+    let d = call(&h, Some(&who), "DELETE", &p, None).await;
+    assert_eq!((d.status, d.json()), (200, json!({"ok": true})));
+    for path in [
+        p.clone(),
+        format!("{p}/art/1/overlay/1.png"),
+        format!("{p}/sound/1.wav"),
+        format!("{p}/subs"),
+        format!("{p}/subpic/k1.png"),
+        format!("{p}/bdj"),
+        format!("{p}/bdj/frame"),
+    ] {
+        assert_eq!(
+            get(&h, &who, &path).await.status,
+            404,
+            "{path} after DELETE"
+        );
+    }
+    let act = call(
+        &h,
+        Some(&who),
+        "POST",
+        &format!("{p}/action"),
+        Some(json!({"type": "tick"})),
+    )
+    .await;
+    assert_eq!(act.status, 404, "action after DELETE");
+    h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_person_holding_the_session_id_gets_404_and_closes_nothing() {
+    let (_d, h) = start();
+    let (owner, other) = (sam(), robin());
+    let sid = open(&h, &owner).await;
+    let p = format!("/sessions/{sid}");
+    assert_eq!(get(&h, &other, &p).await.status, 404);
+    assert_eq!(
+        get(&h, &other, &format!("{p}/art/1/overlay/1.png"))
+            .await
+            .status,
+        404
+    );
+    let act = call(
+        &h,
+        Some(&other),
+        "POST",
+        &format!("{p}/action"),
+        Some(json!({"type": "tick"})),
+    )
+    .await;
+    assert_eq!(act.status, 404);
+    // Their DELETE answers as if it worked, and closes nothing.
+    let d = call(&h, Some(&other), "DELETE", &p, None).await;
+    assert_eq!(d.status, 200);
+    assert_eq!(
+        get(&h, &owner, &p).await.status,
+        200,
+        "the owner's session is still open"
+    );
+    h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_action_answers_the_new_presentation() {
+    let (_d, h) = start();
+    let who = sam();
+    let sid = open(&h, &who).await;
+    let a = call(
+        &h,
+        Some(&who),
+        "POST",
+        &format!("/sessions/{sid}/action"),
+        Some(json!({"type": "key", "key": "enter"})),
+    )
+    .await;
+    assert_eq!(a.status, 200);
+    let v = a.json();
+    assert_eq!(v["sessionId"], sid.as_str());
+    assert_eq!(
+        v["presentation"]["serial"], 2,
+        "the action moved the presentation on"
+    );
+    h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn art_is_a_cached_png_or_404() {
+    let (_d, h) = start();
+    let who = sam();
+    let p = format!("/sessions/{}", open(&h, &who).await);
+    for kind in ["overlay", "highlight", "effect"] {
+        let a = get(&h, &who, &format!("{p}/art/1/{kind}/2.png?f=3")).await;
+        assert_eq!(a.status, 200, "{kind}");
+        assert_eq!(
+            (a.kind.as_deref(), a.cache.as_deref()),
+            (Some("image/png"), Some(HOUR)),
+            "{kind}"
+        );
+        assert_eq!(a.body, PNG);
+    }
+    assert_eq!(
+        get(&h, &who, &format!("{p}/art/2/overlay/1.png"))
+            .await
+            .status,
+        404,
+        "no such art"
+    );
+    assert_eq!(
+        get(&h, &who, &format!("{p}/art/1/mask/1.png")).await.status,
+        404,
+        "unknown kind"
+    );
+    h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sound_is_a_cached_wav_or_404() {
+    let (_d, h) = start();
+    let who = sam();
+    let p = format!("/sessions/{}", open(&h, &who).await);
+    let a = get(&h, &who, &format!("{p}/sound/1.wav")).await;
+    assert_eq!(a.status, 200);
+    assert_eq!(
+        (a.kind.as_deref(), a.cache.as_deref()),
+        (Some("audio/wav"), Some(HOUR))
+    );
+    assert_eq!(a.body, WAV);
+    assert_eq!(get(&h, &who, &format!("{p}/sound/2.wav")).await.status, 404);
+    h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn subpic_is_a_cached_png_or_404() {
+    let (_d, h) = start();
+    let who = sam();
+    let p = format!("/sessions/{}", open(&h, &who).await);
+    let a = get(&h, &who, &format!("{p}/subpic/k1.png")).await;
+    assert_eq!(a.status, 200);
+    assert_eq!(
+        (a.kind.as_deref(), a.cache.as_deref()),
+        (Some("image/png"), Some(HOUR))
+    );
+    assert_eq!(a.body, PNG);
+    assert_eq!(
+        get(&h, &who, &format!("{p}/subpic/k2.png")).await.status,
+        404
+    );
+    h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn subs_answer_an_array_and_a_read_error_answers_400() {
+    let (_d, h) = start();
+    let who = sam();
+    let p = format!("/sessions/{}", open(&h, &who).await);
+    let a = get(&h, &who, &format!("{p}/subs?ttn=1&stream=1&from=0&to=10")).await;
+    assert_eq!(a.status, 200);
+    let v = a.json();
+    assert_eq!(v.as_array().map(Vec::len), Some(1), "{v}");
+    assert_eq!(
+        get(&h, &who, &format!("{p}/subs?ttn=1&stream=99&from=0&to=10"))
+            .await
+            .status,
+        400
+    );
+    h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_disc_without_java_polls_gone_and_has_no_frame() {
+    let (_d, h) = start();
+    let who = sam();
+    let p = format!("/sessions/{}", open(&h, &who).await);
+    let a = get(&h, &who, &format!("{p}/bdj?since=0")).await;
+    assert_eq!(a.status, 200);
+    assert_eq!(a.json()["gone"], true);
+    assert_eq!(get(&h, &who, &format!("{p}/bdj/frame")).await.status, 404);
+    h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chapter_picture_is_a_cached_jpeg_and_bad_asks_are_404() {
+    let (_d, h) = start();
+    let who = sam();
+    let a = get(&h, &who, "/discs/item-7/thumb/1/2.jpg").await;
+    assert_eq!(a.status, 200);
+    assert_eq!(
+        (a.kind.as_deref(), a.cache.as_deref()),
+        (Some("image/jpeg"), Some("private, max-age=86400"))
+    );
+    assert_eq!(a.body, JPG);
+    for bad in [
+        "/discs/item-7/thumb/0/1.jpg",   // a bad title
+        "/discs/item-7/thumb/1/0.jpg",   // a bad chapter
+        "/discs/item-7/thumb/1/9.jpg",   // a chapter the title hasn't
+        "/discs/item-7/thumb/x/1.jpg",   // not a number
+        "/discs/item-1/thumb/1/1.jpg",   // a film, not a disc
+        "/discs/item-404/thumb/1/1.jpg", // no such item
+    ] {
+        assert_eq!(get(&h, &who, bad).await.status, 404, "{bad}");
+    }
+    h.stop().await;
+}

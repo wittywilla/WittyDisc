@@ -28,7 +28,7 @@ use witty_disc_session::{Action, Info, Opener, Prefs, Presentation, Start, SubEv
 
 pub use files::{HostFiles, host_disc};
 pub use manager::{Discs, Limits};
-pub use stream::{Picture, Stream, StreamOptions, Streamer};
+pub use stream::{Picture, Started, Stream, StreamOptions, Streamer};
 pub use thumbs::Labels;
 
 /// What a disc module tells the routes.
@@ -139,7 +139,7 @@ pub fn routes(cfg: Config) -> Router {
             "/discs/{item}/thumb/{ttn}/{n}",
             get({
                 let st = s(&st);
-                move |cx: Cx, Path((item, ttn, n)): Path<(String, i64, String)>| async move {
+                move |cx: Cx, Path((item, ttn, n)): Path<(String, String, String)>| async move {
                     st.thumb(cx, item, ttn, n).await
                 }
             }),
@@ -413,9 +413,10 @@ impl State {
 
     /// A picture of chapter `n` of title `ttn`. The item is checked on every call, as streams are; where each
     /// chapter begins is kept for the last few titles, so a page of scenes opens its disc once.
-    async fn thumb(&self, cx: Cx, item: String, ttn: i64, n: String) -> Result<Bytes, Problem> {
+    async fn thumb(&self, cx: Cx, item: String, ttn: String, n: String) -> Result<Bytes, Problem> {
         let none = || Problem::new(404, "DISC404", "No such picture", "");
         let n = number(&n);
+        let ttn = number(&ttn);
         if ttn < 1 || n < 1 {
             return Err(none());
         }
