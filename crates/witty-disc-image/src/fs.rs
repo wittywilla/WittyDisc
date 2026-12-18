@@ -5,6 +5,8 @@
 //! gives it the files of a library item, the command line and the tests give it the disk
 //! ([`StdFs`]), and a player may give it a drive.
 
+pub mod range;
+
 use std::{
     fs::File,
     io,
