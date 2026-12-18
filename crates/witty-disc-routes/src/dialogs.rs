@@ -314,6 +314,9 @@ impl State {
         self.disc(&cx, &item).await?;
         body.check(self.disc_info(&cx, &item).await?.has_menus)?;
         write(&cx, &settings_key(&item), &body).await?;
+        if let Some(saved) = &self.cfg.settings_saved {
+            saved(cx, item, body.clone()).await?;
+        }
         Ok(Json(body))
     }
 

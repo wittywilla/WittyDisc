@@ -154,6 +154,19 @@ fn config() -> Config {
         streamer: Arc::new(Fixed),
         labels: StoredLabels::shared(),
         limits: Limits::default(),
+        // As a module does: the item's play route follows its saved settings.
+        settings_saved: Some(Arc::new(|cx: witty::Cx, item: String, _| {
+            Box::pin(async move {
+                let q = disc_play_query(&cx, &item).await?;
+                let route = match q.as_str() {
+                    "" => format!("/play/disc/test/{item}"),
+                    q => format!("/play/disc/test/{item}?{q}"),
+                };
+                cx.host_as_module()
+                    .set_play_route(&item, &witty::host::PlayRoute { route })
+                    .await
+            })
+        })),
     }
 }
 
@@ -221,6 +234,7 @@ fn merged(mut a: Value, b: Value) -> Value {
     a
 }
 
+/// The module answered for `item-7` in scanDescribe, so it may set that disc's play route.
 fn start() -> (tempfile::TempDir, WittyHost) {
     start_with(|o| o)
 }
@@ -263,6 +277,7 @@ fn start_with(more: impl FnOnce(Options) -> Options) -> (tempfile::TempDir, Witt
         "processes": {"main": {"limits": {"memory": "100MB", "cpu": 1}}},
         "permissions": [{"capability": "library.read", "why": "The test needs it."},
                         {"capability": "media.read", "why": "The test needs it."},
+                        {"capability": "library.write", "why": "The test needs it."},
                         {"capability": "store", "why": "The test needs it."}]});
     let manifest = merged(manifest, manifest_fragment("views", &["disc"]));
     let manifest = merged(manifest, witty_disc_routes::playback::manifest_fragment());
@@ -291,12 +306,9 @@ fn start_with(more: impl FnOnce(Options) -> Options) -> (tempfile::TempDir, Witt
             .map(Into::into)
             .into(),
     )]);
-    let o = more(Options::new(
-        dir.path(),
-        c.manifest.unwrap(),
-        c.routes,
-        commands,
-    ));
+    let o = more(
+        Options::new(dir.path(), c.manifest.unwrap(), c.routes, commands).described(&["item-7"]),
+    );
     (dir, WittyHost::start(o).unwrap())
 }
 
@@ -740,6 +752,26 @@ async fn a_saved_setting_shows_again_and_feeds_the_play_query() {
     );
     let q = get(&h, &sam(), "/test/play-query/item-7").await;
     assert_eq!(q.body, b"");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn saving_a_discs_settings_sets_its_play_route_again() {
+    let (_d, h) = start();
+    let route = || async {
+        h.client(None)
+            .get_item("item-7", &witty::host::GetItemParams::default())
+            .await
+            .unwrap()
+            .play_route
+    };
+    let menu = json!({"content": "", "playMode": "menu", "insertFx": "off"});
+    assert_eq!(put(&h, &admin(), "/views/disc-settings/item-7", menu).await.status, 200);
+    assert_eq!(route().await.as_deref(), Some("/play/disc/test/item-7?mode=menu&fx=off"));
+    // Back to the defaults: the plain route.
+    let off = json!({"content": "", "playMode": "", "insertFx": ""});
+    assert_eq!(put(&h, &admin(), "/views/disc-settings/item-7", off).await.status, 200);
+    assert_eq!(route().await.as_deref(), Some("/play/disc/test/item-7"));
     h.stop().await;
 }
 

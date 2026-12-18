@@ -55,7 +55,22 @@ pub struct Config {
     pub labels: Option<Arc<dyn Labels>>,
     /// The limits on open discs.
     pub limits: Limits,
+    /// Called after an administrator saves a disc's settings in the dialog, with the item and what was saved, so the
+    /// module can set the item's play route again (see [`disc_play_query`]). A failure here fails the save's answer,
+    /// though the settings are kept.
+    pub settings_saved: Option<SettingsSaved>,
 }
+
+/// What a module does when a disc's settings are saved: see [`Config::settings_saved`].
+pub type SettingsSaved = Arc<
+    dyn Fn(
+            Cx,
+            String,
+            DiscSettings,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), Problem>> + Send>>
+        + Send
+        + Sync,
+>;
 
 /// The body of an open call: how to start, and what this viewer asks over the module's settings.
 #[derive(Debug, Clone, Deserialize)]
