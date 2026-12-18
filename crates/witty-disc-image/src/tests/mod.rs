@@ -30,6 +30,9 @@ mod no_network;
 #[cfg(feature = "audio")]
 mod nrg;
 mod range;
+// Against libcdio, libcdio-paranoia, libdiscid and flac; Windows has no packaged libcdio.
+#[cfg(all(feature = "audio", not(windows)))]
+mod reference;
 #[cfg(feature = "audio")]
 mod small_stack;
 #[cfg(feature = "audio")]

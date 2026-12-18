@@ -28,6 +28,13 @@ jobs:
       - name: Rust toolchain
         shell: bash
         run: rustup toolchain install 1.96 --profile minimal --component rustfmt,clippy --no-self-update && rustup default 1.96
+      # The reference libraries witty-disc-image's cross-checks build against (src/tests/reference.rs).
+      - name: libcdio, libcdio-paranoia, libdiscid and flac
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q libcdio-dev libcdio-paranoia-dev libdiscid-dev flac pkg-config
+      - name: libcdio, libcdio-paranoia, libdiscid and flac
+        if: runner.os == 'macOS'
+        run: brew install libcdio libcdio-paranoia libdiscid flac pkg-config
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
