@@ -24,3 +24,8 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# The image decoders (CHD's LZMA and FLAC, the FLAC reader) are hot loops, and their tests run them over
+# whole discs.
+[profile.dev.package.witty-disc-image]
+opt-level = 2

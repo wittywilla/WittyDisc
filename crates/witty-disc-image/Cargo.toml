@@ -1,0 +1,29 @@
+[package]
+name = "witty-disc-image"
+description = "Disc images read as discs: cue (with BIN, WAV, AIFF or FLAC), toc, ccd, nrg, mdf, chd, iso and raw images; their tracks and sectors, CD-TEXT, disc ids, gapless audio streams with FLAC and WAV, and a whole-disc check. Pure Rust, with no network."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+miniz_oxide = "0.8"
+serde.workspace = true
+sha1 = { version = "0.10", optional = true }
+base64 = { version = "0.22", optional = true }
+
+[features]
+# The CD-audio side: CD-TEXT, CD+G, the FLAC reader and writer (and CHD's FLAC hunks), gapless
+# streams and WAV, disc ids for album lookups, and the whole-disc check. WittyCD and WittyMediaPlayer
+# turn it on; the DVD and Blu-ray modules leave it off, and get the image readers, Disc::open, the
+# tracks and their user data.
+audio = ["dep:sha1", "dep:base64"]
+
+[dev-dependencies]
+witty-isofs = { path = "../witty-isofs" }
+serde_json.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true
