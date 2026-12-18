@@ -67,7 +67,8 @@ pub type SettingsSaved = Arc<
             Cx,
             String,
             DiscSettings,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), Problem>> + Send>>
+        )
+            -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), Problem>> + Send>>
         + Send
         + Sync,
 >;

@@ -766,11 +766,24 @@ async fn saving_a_discs_settings_sets_its_play_route_again() {
             .play_route
     };
     let menu = json!({"content": "", "playMode": "menu", "insertFx": "off"});
-    assert_eq!(put(&h, &admin(), "/views/disc-settings/item-7", menu).await.status, 200);
-    assert_eq!(route().await.as_deref(), Some("/play/disc/test/item-7?mode=menu&fx=off"));
+    assert_eq!(
+        put(&h, &admin(), "/views/disc-settings/item-7", menu)
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        route().await.as_deref(),
+        Some("/play/disc/test/item-7?mode=menu&fx=off")
+    );
     // Back to the defaults: the plain route.
     let off = json!({"content": "", "playMode": "", "insertFx": ""});
-    assert_eq!(put(&h, &admin(), "/views/disc-settings/item-7", off).await.status, 200);
+    assert_eq!(
+        put(&h, &admin(), "/views/disc-settings/item-7", off)
+            .await
+            .status,
+        200
+    );
     assert_eq!(route().await.as_deref(), Some("/play/disc/test/item-7"));
     h.stop().await;
 }
