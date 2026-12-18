@@ -8,9 +8,9 @@ use std::{fmt, io};
 /// What kind of failure an [`Error`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorKind {
-    /// Not a CD image at all, such as a DVD or a data disc's ISO.
+    /// Not a disc image that can be read at all.
     NotCd,
-    /// A CD image with only data tracks.
+    /// A disc image with only data tracks, opened for its audio.
     NoAudio,
     /// A CD image in a form this version can't read.
     Unsupported,
@@ -26,12 +26,12 @@ impl ErrorKind {
     /// The sentence a wrapped error starts with, as the old `ErrNotCD` and its kin read.
     pub fn sentence(self) -> &'static str {
         match self {
-            Self::NotCd => "this isn't an image of an audio CD",
-            Self::NoAudio => "this CD image holds only data tracks, so there is nothing to play",
+            Self::NotCd => "this isn't a disc image that can be read",
+            Self::NoAudio => "this disc image holds only data, so there is nothing to play",
             Self::Unsupported => "this disc image is stored in a form that can't be read",
             Self::Denied => "permission denied",
             Self::Missing => "file does not exist",
-            Self::Other => "this CD image can't be read",
+            Self::Other => "this disc image can't be read",
         }
     }
 

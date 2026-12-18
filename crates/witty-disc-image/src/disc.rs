@@ -7,7 +7,7 @@
 //! beside itself, and a damaged image gives a smaller disc or a clear error, never a crash.
 
 use crate::{
-    Disc, Error, ErrorKind, Extent, FRAMES_PER_SECOND, MAX_INDEXES, MAX_SECTORS, MAX_TRACKS, Result, SECTOR_BYTES, Text, Track, Warning,
+    Disc, Error, ErrorKind, Extent, FRAMES_PER_SECOND, MAX_DISC_SECTORS, MAX_INDEXES, MAX_SECTORS, MAX_TRACKS, Result, SECTOR_BYTES, Text, Track, Warning,
     fs::{Fs, Src},
 };
 use std::{
@@ -19,10 +19,11 @@ use std::{
 /// Whether a name marks a CD image's sheet or container (.cue .toc .ccd .nrg .chd). .iso, .img and
 /// .bin may be one too, which only opening them tells.
 pub fn is_image_name(name: &str) -> bool {
-    matches!(ext_of_str(name).to_lowercase().as_str(), ".cue" | ".toc" | ".ccd" | ".nrg" | ".chd")
+    matches!(ext_of_str(name).to_lowercase().as_str(), ".cue" | ".toc" | ".ccd" | ".nrg" | ".chd" | ".mds")
 }
 
-/// Whether a file with this name might be bare CD audio (.iso .img .bin).
+/// Whether a file with this name might be a bare image with no sheet (.iso .img .bin): sectors of
+/// data, or CD audio.
 pub fn may_be_raw(name: &str) -> bool {
     matches!(ext_of_str(name).to_lowercase().as_str(), ".iso" | ".img" | ".bin")
 }
@@ -103,9 +104,11 @@ impl Disc {
         }
     }
 
-    /// Reads a CD image by what its name says it is. An .img opens through the .ccd or .cue beside it.
+    /// Reads a disc image by what its name says it is: any disc, data or audio. An .img, .bin or
+    /// .iso opens through the .ccd, .cue, .toc or .mds beside it, and alone is read as bare sectors.
+    /// [`Disc::open_audio`] is for a caller that wants music.
     pub fn open(fs: Arc<dyn Fs>, path: &Path) -> Result<Disc> {
-        let meta = fs.stat(path).map_err(|e| Error::from(e).context("can't read this CD image"))?;
+        let meta = fs.stat(path).map_err(|e| Error::from(e).context("can't read this disc image"))?;
         if meta.is_dir {
             return Err(Error::bare(ErrorKind::NotCd));
         }
@@ -116,16 +119,34 @@ impl Disc {
             ".ccd" => d.read_ccd(path)?,
             ".nrg" => d.read_nrg(path)?,
             ".chd" => d.read_chd(path)?,
+            ".mds" => d.read_mds(path)?,
+            ".mdf" => {
+                // Alcohol's sheet is the .mds beside it; the .mdf alone is bare sectors
+                match first_existing(fs.as_ref(), &[with_ext(path, ".mds"), with_ext(path, ".MDS")]) {
+                    Some(sheet) => return Disc::open(fs, &sheet),
+                    None => d.read_bare(path)?,
+                }
+            }
             ".iso" | ".img" | ".bin" => {
-                let siblings = [with_ext(path, ".ccd"), with_ext(path, ".cue"), with_ext(path, ".toc")];
+                let siblings = [with_ext(path, ".ccd"), with_ext(path, ".cue"), with_ext(path, ".toc"), with_ext(path, ".mds")];
                 if let Some(sibling) = first_existing(fs.as_ref(), &siblings) {
                     return Disc::open(fs, &sibling);
                 }
-                d.read_raw(path)?;
+                d.read_bare(path)?;
             }
             _ => return Err(Error::bare(ErrorKind::NotCd)),
         }
         d.finish()?;
+        Ok(d)
+    }
+
+    /// Reads a disc image for its music: as [`Disc::open`], but a disc with no audio tracks is a
+    /// [`ErrorKind::NoAudio`] error.
+    pub fn open_audio(fs: Arc<dyn Fs>, path: &Path) -> Result<Disc> {
+        let d = Disc::open(fs, path)?;
+        if d.audio_tracks().is_empty() {
+            return Err(Error::bare(ErrorKind::NoAudio));
+        }
         Ok(d)
     }
 
@@ -139,10 +160,11 @@ impl Disc {
 
     /// Records a run of sectors. Anything past the limit is left out.
     pub(crate) fn add_extent(&mut self, mut e: Extent) {
-        if e.lba < 0 || e.lba >= MAX_SECTORS || e.sectors <= 0 {
+        let limit = if e.data { MAX_DISC_SECTORS } else { MAX_SECTORS };
+        if e.lba < 0 || e.lba >= limit || e.sectors <= 0 {
             return;
         }
-        e.sectors = e.sectors.min(MAX_SECTORS - e.lba);
+        e.sectors = e.sectors.min(limit - e.lba);
         if e.stride == 0 {
             e.stride = SECTOR_BYTES;
         }
@@ -206,7 +228,7 @@ impl Disc {
         let mut tracks: Vec<Track> = Vec::with_capacity(self.tracks.len().min(MAX_TRACKS as usize));
         let (mut lost, mut cut) = (0, 0);
         for mut t in std::mem::take(&mut self.tracks) {
-            t.end = t.end.min(MAX_SECTORS);
+            t.end = t.end.min(if t.audio { MAX_SECTORS } else { MAX_DISC_SECTORS });
             if t.pregap > t.start || t.pregap < 0 {
                 t.pregap = t.start;
             }
@@ -260,14 +282,14 @@ impl Disc {
         if self.tracks.is_empty() {
             return Err(Error::wrap(ErrorKind::NotCd, "its table of contents lists no usable tracks"));
         }
+        if self.sessions == 0 {
+            self.sessions = 1;
+        }
         if self.audio_tracks().is_empty() {
-            return Err(Error::bare(ErrorKind::NoAudio));
+            return Ok(()); // a data disc: what is left is all about audio
         }
         if !self.clip_to_audio() {
             return Err(Error::other("the audio this image's table of contents points at is missing, so it can't be played"));
-        }
-        if self.sessions == 0 {
-            self.sessions = 1;
         }
         let data: Vec<i64> = self.tracks.iter().filter(|t| !t.audio).map(|t| t.number).collect();
         for n in data {

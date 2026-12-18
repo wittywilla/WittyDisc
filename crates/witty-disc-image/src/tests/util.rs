@@ -41,7 +41,7 @@ pub(crate) fn write(dir: &Path, name: &str, b: &[u8]) -> PathBuf {
 
 /// Opens an image from the disk.
 pub(crate) fn open(path: &Path) -> Result<Disc> {
-    Disc::open(Arc::new(StdFs), path)
+    Disc::open_audio(Arc::new(StdFs), path)
 }
 
 /// Opens an image from the disk, ready to stream.

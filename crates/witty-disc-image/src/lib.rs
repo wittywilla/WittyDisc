@@ -30,11 +30,13 @@ pub mod fs;
 mod graphics;
 mod inspect;
 mod lzma;
+mod mds;
 mod nrg;
 mod sheetfiles;
 mod source;
 mod stream;
 mod toc;
+mod userdata;
 
 #[cfg(test)]
 mod tests;
@@ -45,6 +47,7 @@ pub use discid::Toc;
 pub use error::{Error, ErrorKind, Result};
 pub use sheetfiles::sheet_files;
 pub use stream::{HIDDEN_TRACK_NUMBER, MAX_LOOPS, Stream, Wav};
+pub use userdata::UserData;
 
 use fs::{Fs, Src};
 use serde::{Deserialize, Serialize};
@@ -63,8 +66,13 @@ pub const FRAMES_PER_SECOND: i64 = 75;
 /// The 2 seconds before LBA 0, in sectors: MM:SS:FF counts them on a real disc, and disc IDs add
 /// them to every offset.
 pub const LEAD_IN: i64 = 150;
-/// The longest disc there can be: 99:59:74.
+/// The longest audio CD there can be: 99:59:74.
 pub const MAX_SECTORS: i64 = 450_000;
+/// The most sectors any image may describe: a 128 GB Blu-ray in 2048-byte sectors, with room to
+/// spare. Data tracks can run this far; audio stops at [`MAX_SECTORS`].
+pub const MAX_DISC_SECTORS: i64 = 1 << 26;
+/// The user data in one data sector, whatever the mode it is stored in.
+pub const USER_DATA_BYTES: usize = 2048;
 /// The most a disc's table of contents can hold.
 pub const MAX_TRACKS: i64 = 99;
 pub(crate) const MAX_INDEXES: usize = 100;

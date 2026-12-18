@@ -8,7 +8,7 @@
 //! in the file before its index 1.
 
 use crate::{
-    Disc, Error, ErrorKind, Extent, FRAMES_PER_SECOND, Index, MAX_INDEXES, MAX_SECTORS, MAX_SHEET, MAX_TRACKS, Result, SECTOR_BYTES, Text,
+    Disc, Error, ErrorKind, Extent, FRAMES_PER_SECOND, Index, MAX_DISC_SECTORS, MAX_INDEXES, MAX_SHEET, MAX_TRACKS, Result, SECTOR_BYTES, Text,
     Track,
     cdtext::{printable, sheet_text},
     disc::{base_name, dir_of, first_existing, quote, with_ext},
@@ -368,8 +368,8 @@ impl Disc {
         for cf in &mut files {
             cf.base = base;
             base += cf.sectors;
-            if cf.sectors > MAX_SECTORS || base > MAX_SECTORS {
-                return Err(Error::wrap(ErrorKind::NotCd, "this cue sheet describes a disc longer than a CD can be"));
+            if cf.sectors > MAX_DISC_SECTORS || base > MAX_DISC_SECTORS {
+                return Err(Error::wrap(ErrorKind::NotCd, "this cue sheet describes a disc longer than any disc can be"));
             }
         }
         self.build_cue_tracks(&tracks, &files);

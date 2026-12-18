@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 WittyWilla and contributors
+
+//! A data track's user data: 2048 bytes a sector, whatever form the image stores its sectors in.
+//! It is what a file system on the disc (ISO 9660, UDF) is written in, so a DVD or Blu-ray file
+//! system can be read from inside any image this crate opens.
+
+use crate::{Disc, Error, Result, Track, USER_DATA_BYTES, fs::ReadAt};
+use std::{io, sync::Arc};
+
+/// Where the user data starts in a stored sector of a track mode, by the mode's label
+/// (`MODE1/2352` and so on): a raw Mode 1 sector has a 16-byte header before it, a Mode 2 one a
+/// header and an 8-byte subheader (Form 1, which is what file systems use), a 2336-byte Mode 2
+/// sector only the subheader, and a cooked sector none. `None`: the mode holds no 2048-byte user
+/// data (Form 2, audio).
+pub(crate) fn user_data_offset(mode: &str) -> Option<i64> {
+    let (kind, size) = mode.split_once('/')?;
+    let mode2 = match kind.to_ascii_uppercase().as_str() {
+        "MODE1" => false,
+        "MODE2" | "CDI" => true,
+        _ => return None,
+    };
+    match (size, mode2) {
+        ("2048", _) => Some(0),
+        ("2352" | "2448", false) => Some(16),
+        ("2352" | "2448", true) => Some(24),
+        ("2336", true) => Some(8),
+        _ => None,
+    }
+}
+
+impl Disc {
+    /// Reads whole sectors of user data from `lba` on: `buf.len()` must be a multiple of
+    /// [`USER_DATA_BYTES`]. Sectors the image doesn't hold (a gap, a short file) read as zeros, as a
+    /// drive would give back nothing better; a sector of a track with no user data, or outside any
+    /// data track, is an error.
+    pub fn read_user_data(&self, lba: i64, buf: &mut [u8]) -> Result<()> {
+        if !buf.len().is_multiple_of(USER_DATA_BYTES) {
+            return Err(Error::other("user data is read in whole 2048-byte sectors"));
+        }
+        let mut lba = lba;
+        for out in buf.chunks_exact_mut(USER_DATA_BYTES) {
+            let Some(track) = self.tracks.iter().find(|t| !t.audio && t.pregap <= lba && lba < t.end) else {
+                return Err(Error::other(format!("sector {lba} isn't in a data track")));
+            };
+            let Some(skip) = user_data_offset(&track.mode) else {
+                return Err(Error::other(format!("track {} ({}) holds no 2048-byte user data", track.number, track.mode)));
+            };
+            out.fill(0);
+            if let Some(e) = self.extent_at(lba)
+                && let Some(src) = &e.src
+            {
+                let at = e.offset + (lba - e.lba) * e.stride + skip;
+                let at = u64::try_from(at).map_err(|_| Error::other("a sector before the start of its file"))?;
+                let mut got = 0;
+                while got < out.len() {
+                    match src.read_at(&mut out[got..], at + got as u64) {
+                        Ok(0) => break,
+                        Ok(n) => got += n,
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+            }
+            lba += 1;
+        }
+        Ok(())
+    }
+
+    /// The user data of a data track as one run of bytes, for a file system reader. `None` when
+    /// there is no such track or it holds no 2048-byte user data.
+    pub fn user_data(self: &Arc<Self>, track: i64) -> Option<UserData> {
+        let t: &Track = self.tracks.iter().find(|t| t.number == track && !t.audio)?;
+        user_data_offset(&t.mode)?;
+        Some(UserData { disc: self.clone(), first: t.start, sectors: t.end - t.start })
+    }
+}
+
+/// A data track's user data, read at any byte offset: sector 0 is the track's index 1.
+#[derive(Clone)]
+pub struct UserData {
+    disc: Arc<Disc>,
+    first: i64,
+    sectors: i64,
+}
+
+impl UserData {
+    /// Its length in bytes.
+    pub fn len(&self) -> u64 {
+        self.sectors as u64 * USER_DATA_BYTES as u64
+    }
+
+    /// Whether it holds nothing.
+    pub fn is_empty(&self) -> bool {
+        self.sectors == 0
+    }
+}
+
+impl ReadAt for UserData {
+    fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+        let len = self.len();
+        if offset >= len || buf.is_empty() {
+            return Ok(0);
+        }
+        let want = buf.len().min((len - offset) as usize);
+        let sector = (offset / USER_DATA_BYTES as u64) as i64;
+        let skip = (offset % USER_DATA_BYTES as u64) as usize;
+        // Whole sectors only, at most 64 at a time: a reader asking for more gets the rest next.
+        let count = (skip + want).div_ceil(USER_DATA_BYTES).min(64);
+        let mut tmp = vec![0u8; count * USER_DATA_BYTES];
+        self.disc.read_user_data(self.first + sector, &mut tmp).map_err(io::Error::other)?;
+        let n = want.min(tmp.len() - skip);
+        buf[..n].copy_from_slice(&tmp[skip..skip + n]);
+        Ok(n)
+    }
+}

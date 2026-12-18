@@ -11,6 +11,7 @@ mod ccd;
 mod chd;
 mod flacdec;
 mod foreign;
+mod images;
 mod fuzz;
 mod fuzz_chd;
 mod fuzz_formats;

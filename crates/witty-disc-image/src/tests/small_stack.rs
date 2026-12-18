@@ -8,6 +8,7 @@
 //! braces, the counts of tracks and sheet lines), and these tests hold them to it. Owner: CORE.
 
 use super::chd::{ChdImage, chd_tone, frames_of, track_line};
+use super::images::{MdsTrack, mds};
 use super::nrg::NrgBuilder;
 use super::util::{make_packs, open, write};
 use crate::{
@@ -126,5 +127,24 @@ fn chd_hunks_that_point_at_each_other_are_damage_not_a_loop() {
         let got = c.read_at(&mut buf, 0).expect("damage is not a failure to read the file");
         assert_eq!(got, buf.len());
         assert!(buf.iter().all(|&b| b == 0), "a hunk that never arrives at data reads as silence");
+    });
+}
+
+/// An Alcohol descriptor claiming the most sessions and blocks its fields can say, read over
+/// whatever follows: a bounded number of steps, the repeats and nonsense left out.
+#[test]
+fn an_mds_claiming_every_session_and_block_it_can_is_bounded() {
+    on_small_stack(|| {
+        let dir = tempfile::tempdir().unwrap();
+        let mut b = mds(
+            0x01,
+            0,
+            &[MdsTrack { mode: 0xa9, point: 1, stored: 2352, sub: false, start: 0, offset: 0, extra: Some((0, 75)) }],
+        );
+        b[20..22].copy_from_slice(&99u16.to_le_bytes());
+        b[92 + 10] = 255;
+        b.resize(b.len() + 99 * 24 + 255 * 80, 0);
+        write(dir.path(), "x.mdf", &vec![0u8; 75 * 2352]);
+        let _ = crate::Disc::open(Arc::new(crate::fs::StdFs), &write(dir.path(), "x.mds", &b));
     });
 }

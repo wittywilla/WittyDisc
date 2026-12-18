@@ -262,7 +262,7 @@ fn chd_refusals() {
     for (name, img, want) in cases {
         let dir = tempfile::tempdir().unwrap();
         let p = chd_write(dir.path(), "x.chd", &img.build());
-        match Disc::open(Arc::new(StdFs), &p) {
+        match Disc::open_audio(Arc::new(StdFs), &p) {
             Err(e) if e.is(want) => {}
             other => panic!("{name}: err = {:?}, want {want:?}", other.err()),
         }

@@ -82,9 +82,9 @@ pub(crate) fn fmt_make_packs(kind: u8, strs: &[&str]) -> Vec<u8> {
     out
 }
 
-/// Opens an image from the computer's own disks.
+/// Opens an image from the computer's own disks, for its audio.
 pub(crate) fn fmt_open(path: &Path) -> crate::Result<Disc> {
-    Disc::open(Arc::new(StdFs), path)
+    Disc::open_audio(Arc::new(StdFs), path)
 }
 
 /// Audio as a raw TOC file expects it: big-endian.

@@ -14,6 +14,7 @@ sha1 = "0.10"
 base64 = "0.22"
 
 [dev-dependencies]
+witty-isofs = { path = "../witty-isofs" }
 serde_json.workspace = true
 tempfile = "3"
 

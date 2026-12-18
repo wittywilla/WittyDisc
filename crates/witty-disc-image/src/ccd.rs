@@ -15,7 +15,7 @@
 #![allow(clippy::manual_range_contains, clippy::collapsible_match, clippy::too_many_arguments)]
 
 use crate::{
-    Disc, Extent, FRAMES_PER_SECOND, Index, LEAD_IN, MAX_INDEXES, MAX_SECTORS, MAX_TRACKS, Result, SECTOR_BYTES, SESSION_GAP, Track,
+    Disc, Extent, FRAMES_PER_SECOND, Index, LEAD_IN, MAX_DISC_SECTORS, MAX_INDEXES, MAX_SECTORS, MAX_TRACKS, Result, SECTOR_BYTES, SESSION_GAP, Track,
     cdtext::{crc_ccitt, printable, sheet_text},
     cue::read_sheet,
     error::{Error, ErrorKind},
@@ -49,7 +49,7 @@ impl CcdEntry {
     /// is missing. Those count the 2-second lead-in, and PLBA doesn't.
     pub(crate) fn lba(&self) -> (i64, bool) {
         if self.has_plba {
-            return (self.plba, self.plba >= 0 && self.plba <= MAX_SECTORS);
+            return (self.plba, self.plba >= 0 && self.plba <= MAX_DISC_SECTORS);
         }
         if !self.has_msf
             || self.pmin < 0
@@ -139,7 +139,7 @@ fn commit(d: &mut Disc, entry: &mut Option<CcdEntry>, points: &mut [Option<CcdPo
     }
     let (lba, ok) = e.lba();
     if e.point >= 1 && e.point <= MAX_TRACKS {
-        if !ok || lba >= MAX_SECTORS {
+        if !ok || lba >= MAX_DISC_SECTORS {
             d.warn(
                 "bad-tracks",
                 format!("Track {} in this CloneCD image's table of contents has no usable position and was left out.", e.point),
@@ -452,7 +452,7 @@ mod tests {
         assert_eq!(e.lba(), (300, true));
         let e = CcdEntry { has_plba: true, plba: -1, ..CcdEntry::default() };
         assert!(!e.lba().1);
-        let e = CcdEntry { has_plba: true, plba: MAX_SECTORS + 1, ..CcdEntry::default() };
+        let e = CcdEntry { has_plba: true, plba: MAX_DISC_SECTORS + 1, ..CcdEntry::default() };
         assert!(!e.lba().1);
         let e = CcdEntry { has_msf: true, pmin: 0, psec: 4, pframe: 0, ..CcdEntry::default() };
         assert_eq!(e.lba(), (150, true));

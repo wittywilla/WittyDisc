@@ -12,7 +12,7 @@
 #![allow(clippy::manual_range_contains, clippy::collapsible_match, clippy::too_many_arguments)]
 
 use crate::{
-    Disc, Extent, Index, MAX_INDEXES, MAX_SECTORS, MAX_TRACKS, Result, SAMPLE_BYTES, SECTOR_BYTES, SECTOR_SAMPLES, Text, Track,
+    Disc, Extent, Index, MAX_DISC_SECTORS, MAX_INDEXES, MAX_SECTORS, MAX_TRACKS, Result, SAMPLE_BYTES, SECTOR_BYTES, SECTOR_SAMPLES, Text, Track,
     cdtext::{printable, sheet_text},
     cue::{capitalize, parse_msf, read_sheet, same_name_audio},
     error::{Error, ErrorKind},
@@ -268,7 +268,7 @@ impl TocTrack {
             return Some(v * self.stride);
         }
         let v: i64 = s.parse().ok()?;
-        if v < 0 || v > MAX_SECTORS * self.stride {
+        if v < 0 || v > MAX_DISC_SECTORS * self.stride {
             return None;
         }
         if self.audio {

@@ -12,7 +12,7 @@
 //! frames is big-endian whatever the machine.
 
 use crate::{
-    Disc, Error, ErrorKind, Extent, MAX_SECTORS, MAX_TRACKS, Result, SAMPLE_BYTES, SECTOR_BYTES, Subcode, Track,
+    Disc, Error, ErrorKind, Extent, MAX_DISC_SECTORS, MAX_SECTORS, MAX_TRACKS, Result, SAMPLE_BYTES, SECTOR_BYTES, Subcode, Track,
     bits::FlacBits,
     cdtext::printable,
     flac::dec::{FlacScratch, decode_flac_frame},
@@ -380,7 +380,7 @@ fn parse_chd_track(s: &str) -> Option<ChdTrack> {
     let s = s.split('\0').next().unwrap_or("");
     for field in s.split_whitespace() {
         let Some((key, val)) = field.split_once(':') else { continue };
-        let num = val.parse::<i64>().ok().filter(|v| (0..=MAX_SECTORS).contains(v)).unwrap_or(-1);
+        let num = val.parse::<i64>().ok().filter(|v| (0..=MAX_DISC_SECTORS).contains(v)).unwrap_or(-1);
         match key {
             "TRACK" => (t.number, have_track) = (num, num > 0),
             "TYPE" => t.kind = printable(val),

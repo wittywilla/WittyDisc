@@ -8,7 +8,7 @@
 //! stays cheap because this reads at most a few megabytes of a disc.
 
 use crate::{
-    Disc, Error, ErrorKind, Extent, FRAMES_PER_SECOND, MAX_SECTORS, Result, SECTOR_BYTES, Track,
+    Disc, Error, ErrorKind, Extent, FRAMES_PER_SECOND, MAX_DISC_SECTORS, MAX_SECTORS, Result, SECTOR_BYTES, Track,
     disc::{base_name, ext_of_str, quote},
     fs::ReadAt,
     source::read_full,
@@ -152,11 +152,25 @@ impl Disc {
         }
     }
 
-    /// Takes bare audio with no sheet: an .iso, .img or .bin that isn't a data disc. It is one long
-    /// track, as nothing says where any others start.
-    pub(crate) fn read_raw(&mut self, path: &Path) -> Result<()> {
-        self.format = "raw".into();
+    /// Takes an image with no sheet: an .iso, .img, .bin or .mdf. Sectors of data (a file system,
+    /// or raw CD data sectors) are one data track; otherwise it must sound like CD audio, and is one
+    /// long audio track, as nothing says where any others start.
+    pub(crate) fn read_bare(&mut self, path: &Path) -> Result<()> {
         let (src, size) = self.file(path).map_err(|e| e.context(format!("can't read {}", quote(&base_name(path)))))?;
+        let name = base_name(path);
+        let title = name[..name.len() - ext_of_str(&name).len()].to_string();
+        if let Some((mode, stride)) = bare_data_layout(src.as_ref(), size) {
+            let sectors = size / stride;
+            if sectors == 0 || sectors > MAX_DISC_SECTORS {
+                return Err(Error::bare(ErrorKind::NotCd));
+            }
+            self.format = if stride == 2048 { "iso" } else { "raw" }.into();
+            self.add_extent(Extent { lba: 0, sectors, src: Some(src), stride, declared: true, data: true, ..Extent::default() });
+            self.tracks = vec![Track { number: 1, audio: false, mode: mode.into(), start: 0, end: sectors, ..Track::default() }];
+            self.text.title = title;
+            return Ok(());
+        }
+        self.format = "raw".into();
         if size < SECTOR_BYTES * FRAMES_PER_SECOND || size % SECTOR_BYTES != 0 || size > MAX_SECTORS * SECTOR_BYTES {
             return Err(Error::bare(ErrorKind::NotCd));
         }
@@ -187,8 +201,7 @@ impl Disc {
         }
         self.add_extent(Extent { lba: 0, sectors, src: Some(src), ..Extent::default() });
         self.tracks = vec![Track { number: 1, audio: true, mode: "AUDIO".into(), start: 0, end: sectors, ..Track::default() }];
-        let name = base_name(path);
-        self.text.title = name[..name.len() - ext_of_str(&name).len()].to_string();
+        self.text.title = title;
         self.warn("no-sheet", "This image has no sheet saying where its tracks are, so it plays as one long track.".into());
         Ok(())
     }
@@ -274,6 +287,35 @@ fn looks_like_data(r: &dyn ReadAt, size: i64) -> bool {
         }
     }
     false
+}
+
+/// How a sheetless image's data sectors are stored, if it holds data: raw CD sectors (2352 bytes,
+/// or 2448 with subchannel after each) start with the data sync, and their mode is in byte 15;
+/// cooked 2048-byte sectors hold a file system's marks where ISO 9660 and UDF put them.
+fn bare_data_layout(r: &dyn ReadAt, size: i64) -> Option<(&'static str, i64)> {
+    let sync_at = |at: i64| {
+        let mut s = [0u8; 16];
+        matches!(r.read_at(&mut s, at as u64), Ok(16)) && is_data_sync(&s).then_some(s[15])
+    };
+    let mode = |m: u8, size: &str| match (m, size) {
+        (2, "2448") => "MODE2/2448",
+        (_, "2448") => "MODE1/2448",
+        (2, _) => "MODE2/2352",
+        _ => "MODE1/2352",
+    };
+    for (stride, label) in [(2448, "2448"), (SECTOR_BYTES, "2352")] {
+        if size % stride == 0
+            && size >= 2 * stride
+            && let Some(m) = sync_at(0)
+            && sync_at(stride).is_some()
+        {
+            return Some((mode(m, label), stride));
+        }
+    }
+    if size >= 17 * 2048 && looks_like_data(r, size) {
+        return Some(("MODE1/2048", 2048));
+    }
+    None
 }
 
 /// Whether 12 bytes are a CD data sector's sync: a zero, ten 0xff and a zero.

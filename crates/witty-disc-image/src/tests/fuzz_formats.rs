@@ -11,9 +11,10 @@
 use super::{
     ccd::ccd_entry_text,
     nrg::{NrgBuilder, NrgCueEntry, ce, cues, cuex, dao, dt},
-    tocfile::{TOC_SHEET, fmt_make_packs, fmt_open, fmt_write},
+    images::{MdsTrack, mds},
+    tocfile::{TOC_SHEET, fmt_make_packs, fmt_write},
 };
-use crate::{SECTOR_BYTES, SESSION_GAP, Stream};
+use crate::{Disc, SECTOR_BYTES, SESSION_GAP, Stream, USER_DATA_BYTES, fs::StdFs};
 use std::{path::Path, sync::Arc};
 
 /// A small xorshift, so the mutations are the same on every run.
@@ -82,7 +83,16 @@ fn fuzz_sectors() -> Vec<u8> {
 }
 
 fn fuzz_open(path: &Path) {
-    let Ok(d) = fmt_open(path) else { return };
+    let Ok(d) = Disc::open(Arc::new(StdFs), path) else { return };
+    if let Some(t) = d.tracks.iter().find(|t| !t.audio).cloned() {
+        let mut b = vec![0u8; 2 * USER_DATA_BYTES];
+        for lba in [t.pregap, t.start, (t.start + t.end) / 2, t.end - 2, t.end] {
+            let _ = d.read_user_data(lba, &mut b);
+        }
+    }
+    if d.audio_tracks().is_empty() {
+        return;
+    }
     d.toc();
     d.duration_sec();
     let d = Arc::new(d);
@@ -170,4 +180,20 @@ fn fuzz_nrg() {
     etn.chunk("ETN2", &[0u8; 32]).chunk("ETNF", &[0u8; 20]).chunk("TINF", &[0u8; 12]);
     let seeds = vec![d.bytes(), v1.bytes(), etn.bytes()];
     fuzz(&seeds, 1 << 18, "x.nrg", None, 1500);
+}
+
+#[test]
+fn fuzz_mds() {
+    let sb = SECTOR_BYTES as u16;
+    let cd = mds(
+        0x01,
+        40,
+        &[
+            MdsTrack { mode: 0xa9, point: 1, stored: sb, sub: false, start: 0, offset: 0, extra: Some((150, 20)) },
+            MdsTrack { mode: 0xaa, point: 2, stored: sb, sub: false, start: 25, offset: 20 * sb as u64, extra: Some((5, 15)) },
+        ],
+    );
+    let dvd = mds(0x10, 20, &[MdsTrack { mode: 0x02, point: 1, stored: 2048, sub: false, start: 0, offset: 0, extra: None }]);
+    let sub = mds(0x02, 0, &[MdsTrack { mode: 0xa9, point: 1, stored: sb + 96, sub: true, start: 0, offset: 0, extra: Some((0, 10)) }]);
+    fuzz(&[cd, dvd, sub], 1 << 16, "x.mds", Some("x.mdf"), 1500);
 }

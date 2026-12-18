@@ -14,7 +14,7 @@
 #![allow(clippy::manual_range_contains, clippy::collapsible_match, clippy::too_many_arguments)]
 
 use crate::{
-    Disc, Extent, FRAMES_PER_SECOND, Index, LEAD_IN, MAX_INDEXES, MAX_SECTORS, MAX_SHEET, MAX_TRACKS, Result, SECTOR_BYTES, Track,
+    Disc, Extent, FRAMES_PER_SECOND, Index, LEAD_IN, MAX_DISC_SECTORS, MAX_INDEXES, MAX_SECTORS, MAX_SHEET, MAX_TRACKS, Result, SECTOR_BYTES, Track,
     cdtext::printable,
     error::{Error, ErrorKind},
     fs::{ReadAt, Src, read_exact_at},
@@ -322,7 +322,7 @@ impl Disc {
                 c.pregap = lba;
                 c.has_pregap = true;
             } else if index == 1 && !c.has_lba {
-                if lba < 0 || lba >= MAX_SECTORS {
+                if lba < 0 || lba >= MAX_DISC_SECTORS {
                     bad = true;
                     continue;
                 }
@@ -439,7 +439,7 @@ impl Disc {
                 n += 1;
                 continue;
             }
-            if lba >= MAX_SECTORS {
+            if lba >= MAX_DISC_SECTORS {
                 lba = -1;
             }
             self.add_nrg_file(
