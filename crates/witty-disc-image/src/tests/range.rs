@@ -179,9 +179,7 @@ fn small_reads_go_through_a_few_blocks() {
 
 #[test]
 fn large_reads_go_straight_through_in_parts() {
-    let bytes: Vec<u8> = (0..(3u32 << 20) + 1000)
-        .map(|i| (i % 253) as u8)
-        .collect();
+    let bytes: Vec<u8> = (0..(3u32 << 20) + 1000).map(|i| (i % 253) as u8).collect();
     let s = Arc::new(Served {
         files: HashMap::from([("film.iso".to_string(), bytes.clone())]),
         known: true,
@@ -228,13 +226,20 @@ fn a_sheet_and_its_image_open_through_the_source() {
 fn a_name_in_another_case_is_found_only_if_the_source_finds_it() {
     let data = payload(4);
     let image = sectors(&data, Form::Cooked, false);
-    let sheet = |file: &str| format!("FILE \"{file}\" BINARY\nTRACK 01 MODE1/2048\nINDEX 01 00:00:00\n");
+    let sheet =
+        |file: &str| format!("FILE \"{file}\" BINARY\nTRACK 01 MODE1/2048\nINDEX 01 00:00:00\n");
     // A sheet naming its own image in another case finds it anyway: the image named like the
     // sheet stands in for a missing one.
-    let s = Served::with(&[("d.cue", sheet("D.BIN").into_bytes()), ("d.bin", image.clone())]);
+    let s = Served::with(&[
+        ("d.cue", sheet("D.BIN").into_bytes()),
+        ("d.bin", image.clone()),
+    ]);
     assert!(Disc::open(fs_of(&s), &RangeFs::path_of("d.cue")).is_ok());
     // Another name in another case: with nothing to list, only a source that folds case finds it.
-    let files = [("d.cue", sheet("TRACK.BIN").into_bytes()), ("track.bin", image)];
+    let files = [
+        ("d.cue", sheet("TRACK.BIN").into_bytes()),
+        ("track.bin", image),
+    ];
     let s = Served::with(&files);
     assert!(Disc::open(fs_of(&s), &RangeFs::path_of("d.cue")).is_err());
     let fold = Arc::new(Served {

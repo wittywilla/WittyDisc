@@ -78,7 +78,12 @@ impl RangeFs {
         if let Some(n) = self.src.size(rel) {
             return Ok(n);
         }
-        if let Some(&n) = self.sizes.lock().unwrap_or_else(|e| e.into_inner()).get(rel) {
+        if let Some(&n) = self
+            .sizes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(rel)
+        {
             return Ok(n);
         }
         let n = self.src.read_range(rel, 0, 1)?.total;
@@ -196,7 +201,10 @@ impl RangeFile {
         let mut done = 0;
         while done < buf.len() {
             let want = ((buf.len() - done) as u64).min(RANGE_PART);
-            let got = self.src.read_range(&self.path, off + done as u64, want)?.bytes;
+            let got = self
+                .src
+                .read_range(&self.path, off + done as u64, want)?
+                .bytes;
             let n = got.len().min(buf.len() - done);
             buf[done..done + n].copy_from_slice(&got[..n]);
             done += n;
