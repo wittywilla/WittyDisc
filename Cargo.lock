@@ -322,7 +322,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
 dependencies = [
  "crc32fast",
- "miniz_oxide",
+ "miniz_oxide 0.9.1",
 ]
 
 [[package]]
@@ -657,6 +657,15 @@ name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
+
+[[package]]
+name = "miniz_oxide"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316"
+dependencies = [
+ "adler2",
+]
 
 [[package]]
 name = "miniz_oxide"
@@ -1707,6 +1716,19 @@ dependencies = [
 name = "witty-disc-fs"
 version = "0.5.0"
 dependencies = [
+ "tempfile",
+ "witty-isofs",
+]
+
+[[package]]
+name = "witty-disc-image"
+version = "0.5.0"
+dependencies = [
+ "base64",
+ "miniz_oxide 0.8.9",
+ "serde",
+ "serde_json",
+ "sha1",
  "tempfile",
  "witty-isofs",
 ]

@@ -107,11 +107,21 @@ fn check_mode(sheet_name: &str, sheet: &str, label: &str, form: Form, sub: bool)
     let d = open_any(&p);
     assert_eq!(d.tracks.len(), 1, "{label}");
     assert_eq!(d.tracks[0].mode, label);
-    assert!(!d.tracks[0].audio && d.tracks[0].end == 20, "{label}: {:?}", d.tracks[0]);
+    assert!(
+        !d.tracks[0].audio && d.tracks[0].end == 20,
+        "{label}: {:?}",
+        d.tracks[0]
+    );
     assert!(user(&d, 0, 20) == data, "{label}: the user data differs");
-    assert!(user(&d, 7, 3) == data[7 * U..10 * U], "{label}: sectors from the middle differ");
+    assert!(
+        user(&d, 7, 3) == data[7 * U..10 * U],
+        "{label}: sectors from the middle differ"
+    );
     let e = Disc::open_audio(Arc::new(StdFs), &p).unwrap_err();
-    assert!(e.is(ErrorKind::NoAudio), "{label}: a data disc opened for music: {e}");
+    assert!(
+        e.is(ErrorKind::NoAudio),
+        "{label}: a data disc opened for music: {e}"
+    );
 }
 
 fn cue(mode: &str) -> String {
@@ -120,22 +130,46 @@ fn cue(mode: &str) -> String {
 
 #[test]
 fn user_data_of_cooked_2048_byte_sectors() {
-    check_mode("d.cue", &cue("MODE1/2048"), "MODE1/2048", Form::Cooked, false);
+    check_mode(
+        "d.cue",
+        &cue("MODE1/2048"),
+        "MODE1/2048",
+        Form::Cooked,
+        false,
+    );
 }
 
 #[test]
 fn user_data_of_mode2_form1_at_2336() {
-    check_mode("d.cue", &cue("MODE2/2336"), "MODE2/2336", Form::Mode2_2336, false);
+    check_mode(
+        "d.cue",
+        &cue("MODE2/2336"),
+        "MODE2/2336",
+        Form::Mode2_2336,
+        false,
+    );
 }
 
 #[test]
 fn user_data_of_raw_mode1_at_2352() {
-    check_mode("d.cue", &cue("MODE1/2352"), "MODE1/2352", Form::Mode1, false);
+    check_mode(
+        "d.cue",
+        &cue("MODE1/2352"),
+        "MODE1/2352",
+        Form::Mode1,
+        false,
+    );
 }
 
 #[test]
 fn user_data_of_raw_mode2_form1_at_2352() {
-    check_mode("d.cue", &cue("MODE2/2352"), "MODE2/2352", Form::Mode2, false);
+    check_mode(
+        "d.cue",
+        &cue("MODE2/2352"),
+        "MODE2/2352",
+        Form::Mode2,
+        false,
+    );
 }
 
 #[test]
@@ -160,9 +194,15 @@ fn an_audio_sector_has_no_user_data() {
     let e = d.read_user_data(12, &mut b).unwrap_err();
     assert!(e.to_string().contains("isn't in a data track"), "{e}");
     let e = d.read_user_data(9, &mut vec![0u8; 2 * U]).unwrap_err();
-    assert!(e.to_string().contains("isn't in a data track"), "a read running into audio: {e}");
+    assert!(
+        e.to_string().contains("isn't in a data track"),
+        "a read running into audio: {e}"
+    );
     assert!(d.read_user_data(90_000, &mut b).is_err(), "past the end");
-    assert!(d.read_user_data(0, &mut b[..100]).is_err(), "user data comes in whole sectors");
+    assert!(
+        d.read_user_data(0, &mut b[..100]).is_err(),
+        "user data comes in whole sectors"
+    );
     let d = Arc::new(d);
     assert!(d.user_data(2).is_none(), "an audio track has no user data");
 }
@@ -219,8 +259,13 @@ fn bare_images_with_no_sheet_are_one_data_track() {
         assert!(user(&d, 0, 40) == b, "{name}: the user data differs");
     }
     // Sound with no sheet is still one long audio track.
-    let pcm: Vec<u8> =
-        (0..300 * 588).flat_map(|i| (((i as f64 * 0.0627).sin() * 9000.0) as i16).to_le_bytes().repeat(2)).collect();
+    let pcm: Vec<u8> = (0..300 * 588)
+        .flat_map(|i| {
+            (((i as f64 * 0.0627).sin() * 9000.0) as i16)
+                .to_le_bytes()
+                .repeat(2)
+        })
+        .collect();
     let d = Disc::open_audio(Arc::new(StdFs), &write(dir.path(), "music.bin", &pcm)).unwrap();
     assert!(d.tracks.len() == 1 && d.tracks[0].audio, "{:?}", d.tracks);
 }
