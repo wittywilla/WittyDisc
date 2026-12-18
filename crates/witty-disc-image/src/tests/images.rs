@@ -187,7 +187,14 @@ fn a_form2_sector_in_a_form1_track_is_an_error() {
     let toc = |mode: &str| format!("CD_ROM\nTRACK {mode}\nDATAFILE \"d.bin\"\n");
     for (sheet_name, sheet, form, sub, stride, submode_at) in [
         ("d.cue", cue("MODE2/2352"), Form::Mode2, false, 2352, 18),
-        ("d.toc", toc("MODE2_RAW RW_RAW"), Form::Mode2, true, 2448, 18),
+        (
+            "d.toc",
+            toc("MODE2_RAW RW_RAW"),
+            Form::Mode2,
+            true,
+            2448,
+            18,
+        ),
         ("d.cue", cue("MODE2/2336"), Form::Mode2_2336, false, 2336, 2),
     ] {
         let dir = tempfile::tempdir().unwrap();
@@ -198,11 +205,23 @@ fn a_form2_sector_in_a_form1_track_is_an_error() {
         let d = open_any(&write(dir.path(), sheet_name, sheet.as_bytes()));
         let mut b = vec![0u8; U];
         let e = d.read_user_data(5, &mut b).unwrap_err();
-        assert!(e.to_string().contains("sector 5 is Mode 2 Form 2"), "{sheet}: {e}");
+        assert!(
+            e.to_string().contains("sector 5 is Mode 2 Form 2"),
+            "{sheet}: {e}"
+        );
         let e = d.read_user_data(3, &mut vec![0u8; 4 * U]).unwrap_err();
-        assert!(e.to_string().contains("Form 2"), "{sheet}: a read running into it: {e}");
-        assert!(user(&d, 0, 5) == data[..5 * U], "{sheet}: the sectors before it differ");
-        assert!(user(&d, 6, 4) == data[6 * U..], "{sheet}: the sectors after it differ");
+        assert!(
+            e.to_string().contains("Form 2"),
+            "{sheet}: a read running into it: {e}"
+        );
+        assert!(
+            user(&d, 0, 5) == data[..5 * U],
+            "{sheet}: the sectors before it differ"
+        );
+        assert!(
+            user(&d, 6, 4) == data[6 * U..],
+            "{sheet}: the sectors after it differ"
+        );
     }
 }
 
