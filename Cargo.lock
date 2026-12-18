@@ -552,12 +552,10 @@ checksum = "175dc66334db3b9ab9985bf8b61cfed50dc16d20964bb47f9e479adcae984a7f"
 dependencies = [
  "jiff-core",
  "jiff-static",
- "jiff-tzdb-platform",
  "log",
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
- "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -582,21 +580,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "jiff-tzdb"
-version = "0.1.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0980fca2cc272465bd60e82397607ba9f33add9e48defd77923301bbd03808f2"
-
-[[package]]
-name = "jiff-tzdb-platform"
-version = "0.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "875a5a69ac2bab1a891711cf5eccbec1ce0341ea805560dcd90b7a2e925132e8"
-dependencies = [
- "jiff-tzdb",
-]
-
-[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -605,12 +588,6 @@ dependencies = [
  "cfg-if",
  "wasm-bindgen",
 ]
-
-[[package]]
-name = "lazy_static"
-version = "1.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "libc"
@@ -650,15 +627,6 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
-
-[[package]]
-name = "matchers"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1525a2a28c7f4fa0fc98bb91ae755d1e2d1505079e05539e35bc876b5d65ae9"
-dependencies = [
- "regex-automata",
-]
 
 [[package]]
 name = "matchit"
@@ -724,15 +692,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3b335231dfd352ffb0f8017f3b6027a4917f7df785ea2143d8af2adc66980ae"
 dependencies = [
  "winapi",
-]
-
-[[package]]
-name = "nu-ansi-term"
-version = "0.50.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
-dependencies = [
- "windows-sys",
 ]
 
 [[package]]
@@ -907,6 +866,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "regex-lite"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
+
+[[package]]
 name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1046,15 +1011,6 @@ dependencies = [
  "cfg-if",
  "cpufeatures",
  "digest",
-]
-
-[[package]]
-name = "sharded-slab"
-version = "0.1.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6"
-dependencies = [
- "lazy_static",
 ]
 
 [[package]]
@@ -1222,15 +1178,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "thread_local"
-version = "1.1.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
-dependencies = [
- "cfg-if",
-]
-
-[[package]]
 name = "tokio"
 version = "1.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1323,19 +1270,7 @@ checksum = "9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77"
 dependencies = [
  "log",
  "pin-project-lite",
- "tracing-attributes",
  "tracing-core",
-]
-
-[[package]]
-name = "tracing-attributes"
-version = "0.1.32"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a1bf18edb3c3149ac77584ae2b04ad490ff938f9acf35a61296cf105509fef64"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
 ]
 
 [[package]]
@@ -1343,51 +1278,6 @@ name = "tracing-core"
 version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
-dependencies = [
- "valuable",
-]
-
-[[package]]
-name = "tracing-log"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee855f1f400bd0e5c02d150ae5de3840039a3f54b025156404e34c23c03f47c3"
-dependencies = [
- "log",
- "once_cell",
- "tracing-core",
-]
-
-[[package]]
-name = "tracing-serde"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ce3ac3b993e76bff41d19cde2460435c03546dccdbf77255452bacf9e768bba"
-dependencies = [
- "serde",
- "tracing-core",
-]
-
-[[package]]
-name = "tracing-subscriber"
-version = "0.3.24"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
-dependencies = [
- "matchers",
- "nu-ansi-term",
- "once_cell",
- "regex-automata",
- "serde",
- "serde_json",
- "sharded-slab",
- "smallvec",
- "thread_local",
- "tracing",
- "tracing-core",
- "tracing-log",
- "tracing-serde",
-]
 
 [[package]]
 name = "try-lock"
@@ -1428,12 +1318,6 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
-
-[[package]]
-name = "valuable"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "version_check"
@@ -1758,7 +1642,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 [[package]]
 name = "witty"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=9aa9756#9aa9756652b4d780d2ab696a4bd285e591e67be1"
+source = "git+https://github.com/wittywilla/WittyModule?rev=449fadc#449fadcaf909d36bec5025662143509c15c62d97"
 dependencies = [
  "axum",
  "base64",
@@ -1770,17 +1654,16 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tower-http",
- "tracing",
- "tracing-subscriber",
  "witty-api",
 ]
 
 [[package]]
 name = "witty-api"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=9aa9756#9aa9756652b4d780d2ab696a4bd285e591e67be1"
+source = "git+https://github.com/wittywilla/WittyModule?rev=449fadc#449fadcaf909d36bec5025662143509c15c62d97"
 dependencies = [
  "axum",
+ "base64",
  "http-body-util",
  "hyper",
  "hyper-util",
@@ -1795,7 +1678,7 @@ dependencies = [
 [[package]]
 name = "witty-diag"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=9aa9756#9aa9756652b4d780d2ab696a4bd285e591e67be1"
+source = "git+https://github.com/wittywilla/WittyModule?rev=449fadc#449fadcaf909d36bec5025662143509c15c62d97"
 dependencies = [
  "serde",
  "serde_json",
@@ -1849,19 +1732,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "witty-gen"
+name = "witty-doc"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=9aa9756#9aa9756652b4d780d2ab696a4bd285e591e67be1"
+source = "git+https://github.com/wittywilla/WittyModule?rev=449fadc#449fadcaf909d36bec5025662143509c15c62d97"
 dependencies = [
- "regex",
  "serde_json",
- "witty-schemas",
 ]
 
 [[package]]
 name = "witty-host"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=9aa9756#9aa9756652b4d780d2ab696a4bd285e591e67be1"
+source = "git+https://github.com/wittywilla/WittyModule?rev=449fadc#449fadcaf909d36bec5025662143509c15c62d97"
 dependencies = [
  "axum",
  "jiff",
@@ -1871,10 +1752,9 @@ dependencies = [
  "sysinfo",
  "tempfile",
  "tokio",
- "witty",
  "witty-api",
  "witty-diag",
- "witty-gen",
+ "witty-doc",
  "witty-hostkit",
  "witty-manifest",
  "witty-schemas",
@@ -1883,7 +1763,7 @@ dependencies = [
 [[package]]
 name = "witty-hostkit"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=9aa9756#9aa9756652b4d780d2ab696a4bd285e591e67be1"
+source = "git+https://github.com/wittywilla/WittyModule?rev=449fadc#449fadcaf909d36bec5025662143509c15c62d97"
 dependencies = [
  "axum",
  "base64",
@@ -1905,10 +1785,9 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "win32job",
- "witty",
  "witty-api",
  "witty-diag",
- "witty-gen",
+ "witty-doc",
  "witty-manifest",
  "witty-schemas",
  "zip",
@@ -1925,23 +1804,23 @@ dependencies = [
 [[package]]
 name = "witty-manifest"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=9aa9756#9aa9756652b4d780d2ab696a4bd285e591e67be1"
+source = "git+https://github.com/wittywilla/WittyModule?rev=449fadc#449fadcaf909d36bec5025662143509c15c62d97"
 dependencies = [
- "regex",
+ "regex-lite",
  "semver",
  "serde",
  "serde_json",
  "witty-diag",
- "witty-gen",
+ "witty-doc",
  "witty-schemas",
 ]
 
 [[package]]
 name = "witty-schemas"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=9aa9756#9aa9756652b4d780d2ab696a4bd285e591e67be1"
+source = "git+https://github.com/wittywilla/WittyModule?rev=449fadc#449fadcaf909d36bec5025662143509c15c62d97"
 dependencies = [
- "regex",
+ "regex-lite",
  "serde_json",
 ]
 
