@@ -95,52 +95,19 @@
       "examples": [
         {
           "request": {
-            "item": "item-7"
+            "item": "item-404"
           },
-          "response": {
-            "kind": "dvd",
-            "main": 1,
-            "titles": [
-              {
-                "n": 1,
-                "durationSec": 5400,
-                "chapters": 3,
-                "main": true
-              }
-            ]
+          "problem": {
+            "status": 404
           }
         },
         {
           "request": {
-            "item": "item-7",
+            "item": "item-404",
             "ttn": 1
           },
-          "response": {
-            "kind": "dvd",
-            "main": 1,
-            "titles": [
-              {
-                "n": 1,
-                "durationSec": 5400,
-                "chapters": 3,
-                "main": true,
-                "scenes": [
-                  {
-                    "n": 1,
-                    "start": 0
-                  },
-                  {
-                    "n": 2,
-                    "start": 600.5,
-                    "label": "The harbour"
-                  },
-                  {
-                    "n": 3,
-                    "start": 1800
-                  }
-                ]
-              }
-            ]
+          "problem": {
+            "status": 404
           }
         }
       ]
@@ -197,15 +164,12 @@
       "examples": [
         {
           "request": {
-            "item": "item-7",
+            "item": "item-404",
             "ttn": 0,
             "chapter": 2
           },
-          "response": {
-            "ttn": 1,
-            "url": "/api/v2/stream/abc/index.m3u8",
-            "token": "abc",
-            "durationSec": 5400
+          "problem": {
+            "status": 404
           }
         }
       ]

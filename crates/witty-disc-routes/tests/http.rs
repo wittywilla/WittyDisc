@@ -975,3 +975,32 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
         .unwrap_err();
     assert_eq!(e.status, 403);
 }
+
+/// `witty test` runs every example of a feature's contract against its test host, which has no disc a real module
+/// plays: so the examples are the one answer every disc module gives there, a missing item.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_example_of_disc_playback_is_answered_as_its_contract_says() {
+    let (_dir, h) = start();
+    let uses = ["features.use".to_owned()];
+    let c = h.client_with(Some(&sam()), &uses);
+    let contract: Value = serde_json::from_str(witty_disc_routes::playback::CONTRACT).unwrap();
+    let mut n = 0;
+    for call in contract["calls"].as_array().unwrap() {
+        for e in call["examples"].as_array().unwrap() {
+            let got = c
+                .call_feature(
+                    "disc.playback",
+                    call["name"].as_str().unwrap(),
+                    &e["request"],
+                )
+                .await;
+            assert_eq!(
+                got.unwrap_err().status,
+                e["problem"]["status"].as_u64().unwrap() as u16,
+                "{e}"
+            );
+            n += 1;
+        }
+    }
+    assert!(n >= 2);
+}
