@@ -29,11 +29,20 @@ pub(crate) fn user_data_offset(mode: &str) -> Option<i64> {
     }
 }
 
+/// The submode bit that marks a Mode 2 Form 2 sector.
+const FORM2: u8 = 0x20;
+
+/// Whether user data at this offset in a stored sector comes straight after a Mode 2 subheader:
+/// raw Mode 2 (24) and Mode 2 at 2336 (8). Cooked 2048-byte sectors carry no subheader.
+fn mode2_subheader(skip: i64) -> bool {
+    skip == 24 || skip == 8
+}
+
 impl Disc {
     /// Reads whole sectors of user data from `lba` on: `buf.len()` must be a multiple of
     /// [`USER_DATA_BYTES`]. Sectors the image doesn't hold (a gap, a short file) read as zeros, as a
-    /// drive would give back nothing better; a sector of a track with no user data, or outside any
-    /// data track, is an error.
+    /// drive would give back nothing better; a sector of a track with no user data, outside any
+    /// data track, or a Mode 2 Form 2 sector, is an error, so a file system never reads garbage.
     pub fn read_user_data(&self, lba: i64, buf: &mut [u8]) -> Result<()> {
         if !buf.len().is_multiple_of(USER_DATA_BYTES) {
             return Err(Error::other("user data is read in whole 2048-byte sectors"));
@@ -59,6 +68,17 @@ impl Disc {
                 let at = e.offset + (lba - e.lba) * e.stride + skip;
                 let at = u64::try_from(at)
                     .map_err(|_| Error::other("a sector before the start of its file"))?;
+                // A Mode 2 track may mix Form 1 sectors (2048 bytes of user data) with Form 2 ones
+                // (2324 bytes, for video and sound), told apart by the submode's bit 5. The user
+                // data follows the 8-byte subheader, whose third byte is the submode.
+                if mode2_subheader(skip) {
+                    let mut submode = [0u8; 1];
+                    if src.read_at(&mut submode, at - 6)? == 1 && submode[0] & FORM2 != 0 {
+                        return Err(Error::other(format!(
+                            "sector {lba} is Mode 2 Form 2 and holds no 2048-byte user data"
+                        )));
+                    }
+                }
                 let mut got = 0;
                 while got < out.len() {
                     match src.read_at(&mut out[got..], at + got as u64) {
