@@ -295,7 +295,7 @@ fn looks_like_data(r: &dyn ReadAt, size: i64) -> bool {
 fn bare_data_layout(r: &dyn ReadAt, size: i64) -> Option<(&'static str, i64)> {
     let sync_at = |at: i64| {
         let mut s = [0u8; 16];
-        matches!(r.read_at(&mut s, at as u64), Ok(16)) && is_data_sync(&s).then_some(s[15])
+        (matches!(r.read_at(&mut s, at as u64), Ok(16)) && is_data_sync(&s)).then_some(s[15])
     };
     let mode = |m: u8, size: &str| match (m, size) {
         (2, "2448") => "MODE2/2448",

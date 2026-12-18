@@ -15,6 +15,7 @@ mod images;
 mod fuzz;
 mod fuzz_chd;
 mod fuzz_formats;
+mod no_network;
 mod nrg;
 mod small_stack;
 mod tocfile;
