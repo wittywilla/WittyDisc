@@ -407,6 +407,14 @@ impl Disc {
                     declared: true,
                 });
             }
+            #[cfg(not(feature = "audio"))]
+            if magic == b"fLaC" {
+                return Err(Error::wrap(
+                    ErrorKind::Unsupported,
+                    format!("{name} is FLAC, which only a program that plays CDs reads"),
+                ));
+            }
+            #[cfg(feature = "audio")]
             if magic == b"fLaC" {
                 let (src, size) =
                     crate::flac::dec::new_flac_source(src, size).map_err(|e| e.context(&name))?;

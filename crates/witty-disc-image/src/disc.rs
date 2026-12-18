@@ -117,6 +117,7 @@ impl Disc {
             fs,
             extents: Vec::new(),
             files: HashMap::new(),
+            #[cfg(feature = "audio")]
             sub: None,
         }
     }
@@ -426,4 +427,12 @@ impl Disc {
         let i = self.extents.partition_point(|e| e.lba + e.sectors <= lba);
         self.extents.get(i).filter(|e| e.lba <= lba)
     }
+}
+
+/// CD+G is the audio side's: without it, a disc's graphics are not looked for.
+#[cfg(not(feature = "audio"))]
+impl Disc {
+    pub(crate) fn find_graphics(&mut self, _sheet: &Path, _files: &[crate::cue::CueFile]) {}
+
+    pub(crate) fn graphics_in_sectors(&mut self) {}
 }

@@ -7,12 +7,17 @@
 //! position, 12 bytes of text and a checksum. Text runs from pack to pack, separated by NULs, one
 //! string per track.
 
-use crate::{Disc, MAX_TRACKS, Text};
+use crate::Disc;
+#[cfg(feature = "audio")]
+use crate::{MAX_TRACKS, Text};
+#[cfg(feature = "audio")]
 use std::collections::HashMap;
 
 /// The bytes of one pack.
+#[cfg(feature = "audio")]
 pub(crate) const PACK_BYTES: usize = 18;
 
+#[cfg(feature = "audio")]
 /// One kind of text as it runs over the packs: the track it starts at, and its bytes.
 struct PackStream {
     start: i64,
@@ -20,8 +25,10 @@ struct PackStream {
 }
 
 /// Which of a [`Text`]'s strings a pack type fills.
+#[cfg(feature = "audio")]
 type TextField = fn(&mut Text) -> &mut String;
 
+#[cfg(feature = "audio")]
 impl Disc {
     /// Reads CD-TEXT packs and fills in the disc's and tracks' text, without replacing anything
     /// already set. Says how many good packs it found. Text in a character set it can't show
@@ -141,7 +148,16 @@ impl Disc {
     }
 }
 
+#[cfg(not(feature = "audio"))]
+impl Disc {
+    /// CD-TEXT is the audio side's: without it, packs are passed over.
+    pub(crate) fn parse_cd_text(&mut self, _b: &[u8]) -> usize {
+        0
+    }
+}
+
 /// Checks a pack's CRC-16 (CCITT, stored inverted).
+#[cfg(feature = "audio")]
 fn pack_ok(p: &[u8]) -> bool {
     if p[0] < 0x80 || p[0] > 0x8f {
         return false;

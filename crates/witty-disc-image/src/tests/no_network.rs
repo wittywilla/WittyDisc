@@ -82,6 +82,11 @@ fn engine_has_no_network_code() {
         .filter(|n| !n.is_empty())
         .collect();
     assert_eq!(deps, ["miniz_oxide", "serde", "sha1", "base64"]);
+    // The disc id's hash and base64 are the audio side's, so the DVD and Blu-ray modules don't build them.
+    for dep in ["sha1", "base64"] {
+        let line = toml.lines().find(|l| l.starts_with(dep)).unwrap();
+        assert!(line.contains("optional = true"), "{line}");
+    }
     let runtime = toml.split("[dev-dependencies]").next().unwrap();
     for bad in [
         "ureq",

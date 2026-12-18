@@ -31,6 +31,11 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      # witty-disc-image's CD-audio side is a feature the DVD and Blu-ray modules leave off: both ways
+      # must build, pass clippy and pass their tests.
+      - run: cargo build -p witty-disc-image --no-default-features
+      - run: cargo clippy -p witty-disc-image --all-targets --features audio -- -D warnings
+      - run: cargo test -p witty-disc-image --features audio
       - name: No Go
         shell: bash
         run: test -z "$(git ls-files '*.go' go.mod go.sum)"

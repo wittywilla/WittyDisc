@@ -12,13 +12,16 @@
 //! frames is big-endian whatever the machine.
 
 use crate::{
-    Disc, Error, ErrorKind, Extent, MAX_DISC_SECTORS, MAX_SECTORS, MAX_TRACKS, Result,
-    SAMPLE_BYTES, SECTOR_BYTES, Subcode, Track,
+    Disc, Error, ErrorKind, Extent, MAX_DISC_SECTORS, MAX_TRACKS, Result, SECTOR_BYTES, Track,
     bits::FlacBits,
     cdtext::printable,
-    flac::dec::{FlacScratch, decode_flac_frame},
     fs::{ReadAt, Src},
     lzma::LzmaDecoder,
+};
+#[cfg(feature = "audio")]
+use crate::{
+    MAX_SECTORS, SAMPLE_BYTES, Subcode,
+    flac::dec::{FlacScratch, decode_flac_frame},
 };
 use miniz_oxide::inflate::core::{
     DecompressorOxide, decompress, inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
@@ -120,6 +123,7 @@ struct CachedHunk {
 /// What decoding a hunk needs to keep between hunks, so that nothing is allocated for each one.
 pub(crate) struct Scratch {
     lz: LzmaDecoder,
+    #[cfg(feature = "audio")]
     flac: FlacScratch,
     inflate: Box<DecompressorOxide>,
     sectors: Vec<u8>,
@@ -130,6 +134,7 @@ impl Default for Scratch {
     fn default() -> Self {
         Self {
             lz: LzmaDecoder::default(),
+            #[cfg(feature = "audio")]
             flac: FlacScratch::default(),
             inflate: Box::new(DecompressorOxide::new()),
             sectors: Vec::new(),
@@ -280,6 +285,9 @@ impl Disc {
             frame += (t.frames + TRACK_PAD - 1) / TRACK_PAD * TRACK_PAD;
             graphics = graphics || !t.sub_type.is_empty() && t.sub_type != "NONE";
         }
+        #[cfg(not(feature = "audio"))]
+        let _ = graphics; // CD+G is the audio side's
+        #[cfg(feature = "audio")]
         if graphics {
             let g = ChdGraphics {
                 extents: self.extents.clone(),
@@ -314,6 +322,7 @@ fn chd_mode(kind: &str) -> Option<&'static str> {
 }
 
 /// The extent a sector is in.
+#[cfg(feature = "audio")]
 fn extent_at(extents: &[Extent], lba: i64) -> Option<&Extent> {
     let i = extents.partition_point(|e| e.lba + e.sectors <= lba);
     extents.get(i).filter(|e| e.lba <= lba)
@@ -321,11 +330,13 @@ fn extent_at(extents: &[Extent], lba: i64) -> Option<&Extent> {
 
 /// Reads the subcode of a disc's sectors as one long run, with sector n's at 96 times n. Nothing
 /// in the file lines up that simply, so it goes through the disc's own layout.
+#[cfg(feature = "audio")]
 pub(crate) struct ChdGraphics {
     extents: Vec<Extent>,
     c: Arc<ChdFile>,
 }
 
+#[cfg(feature = "audio")]
 impl ReadAt for ChdGraphics {
     fn read_at(&self, p: &mut [u8], off: u64) -> io::Result<usize> {
         let Ok(mut off) = i64::try_from(off) else {
@@ -1097,6 +1108,7 @@ impl Scratch {
     ) -> Result<bool, Fail> {
         match codec {
             CDLZ | CDZL => self.decompress_cd(codec, src, dst),
+            #[cfg(feature = "audio")]
             CDFL => self.decompress_cdfl(src, dst).map(|()| true),
             ZLIB => inflate_to(&mut self.inflate, dst, src).map(|()| true),
             LZMA => {
@@ -1105,6 +1117,7 @@ impl Scratch {
                     .map_err(|_| Fail::Damaged)?;
                 Ok(true)
             }
+            #[cfg(feature = "audio")]
             FLAC => {
                 // A first letter says which way round the samples were taken.
                 if src.is_empty()
@@ -1162,6 +1175,7 @@ impl Scratch {
         Ok(src[..bitmap].iter().all(|&b| b == 0))
     }
 
+    #[cfg(feature = "audio")]
     /// Handles sectors as FLAC, with the subcode straight after the last frame. Which is why the
     /// decoder has to say where a frame stops.
     fn decompress_cdfl(&mut self, src: &[u8], dst: &mut [u8]) -> Result<(), Fail> {
@@ -1180,10 +1194,12 @@ impl Scratch {
         Ok(())
     }
 
+    #[cfg(feature = "audio")]
     fn flac_into(&mut self, dst: &mut [u8], src: &[u8], big_endian: bool) -> Result<usize, Fail> {
         Self::flac_frames(&mut self.flac, dst, src, big_endian)
     }
 
+    #[cfg(feature = "audio")]
     /// Decodes FLAC frames until `dst` is full, and says how many bytes they took.
     fn flac_frames(
         flac: &mut FlacScratch,

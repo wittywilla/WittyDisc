@@ -6,13 +6,8 @@
 //! after each), bare images with no sheet, Alcohol's MDS and MDF for a CD and a DVD, a disc far
 //! longer than a CD, and a file system read from inside an image by witty-isofs.
 
-use super::{
-    chd::{ChdImage, track_line},
-    nrg::{NrgBuilder, dao, dt},
-    util::{tone, write},
-};
 use crate::{
-    Disc, ErrorKind, MAX_SECTORS, SECTOR_BYTES, Stream, USER_DATA_BYTES, UserData,
+    Disc, ErrorKind, MAX_SECTORS, USER_DATA_BYTES, UserData,
     fs::{Entry, Fs, Meta, ReadAt, Src, StdFs},
 };
 use std::{
@@ -22,6 +17,22 @@ use std::{
 };
 
 const U: usize = USER_DATA_BYTES;
+
+fn write(dir: &Path, name: &str, b: &[u8]) -> PathBuf {
+    let p = dir.join(name);
+    std::fs::write(&p, b).unwrap();
+    p
+}
+
+/// A CloneCD table of contents entry (the audio side's tests have their own).
+fn ccd_entry_text(n: i64, session: i64, point: i64, control: i64, plba: i64) -> String {
+    format!(
+        "[Entry {n}]\nSession={session}\nPoint=0x{point:02x}\nADR=0x01\nControl=0x{control:02x}\nTrackNo=0\nAMin=0\nASec=0\nAFrame=0\nALBA=-150\nZero=0\nPMin={}\nPSec={}\nPFrame={}\nPLBA={plba}\n",
+        (plba + 150) / 4500,
+        (plba + 150) / 75 % 60,
+        (plba + 150) % 75
+    )
+}
 
 /// `n` sectors of user data, each different and not all one value.
 fn payload(n: usize) -> Vec<u8> {
@@ -86,46 +97,81 @@ fn user(d: &Disc, from: i64, n: usize) -> Vec<u8> {
     b
 }
 
-#[test]
-fn cue_data_tracks_read_back_in_every_sector_form() {
+/// Opens `sheet` (a cue or TOC file naming `bin`) over `data` stored in a form, and checks the
+/// user data reads back whole and from the middle, and that the disc is refused for music.
+fn check_mode(sheet_name: &str, sheet: &str, label: &str, form: Form, sub: bool) {
     let dir = tempfile::tempdir().unwrap();
     let data = payload(20);
-    for (mode, form, sub) in [
-        ("MODE1/2048", Form::Cooked, false),
-        ("MODE1/2352", Form::Mode1, false),
-        ("MODE2/2352", Form::Mode2, false),
-        ("MODE2/2336", Form::Mode2_2336, false),
-    ] {
-        let name = mode.replace('/', "_");
-        write(
-            dir.path(),
-            &format!("{name}.bin"),
-            &sectors(&data, form, sub),
-        );
-        let sheet = format!("FILE \"{name}.bin\" BINARY\nTRACK 01 {mode}\nINDEX 01 00:00:00\n");
-        let d = open_any(&write(dir.path(), &format!("{name}.cue"), sheet.as_bytes()));
-        assert_eq!(d.tracks.len(), 1, "{mode}");
-        assert!(
-            !d.tracks[0].audio && d.tracks[0].end == 20,
-            "{mode}: {:?}",
-            d.tracks[0]
-        );
-        assert!(user(&d, 0, 20) == data, "{mode}: the user data differs");
-        assert!(
-            user(&d, 7, 3) == data[7 * U..10 * U],
-            "{mode}: sectors from the middle differ"
-        );
-        let e =
-            Disc::open_audio(Arc::new(StdFs), &dir.path().join(format!("{name}.cue"))).unwrap_err();
-        assert!(
-            e.is(ErrorKind::NoAudio),
-            "{mode}: a data disc opened for music: {e}"
-        );
-    }
+    write(dir.path(), "d.bin", &sectors(&data, form, sub));
+    let p = write(dir.path(), sheet_name, sheet.as_bytes());
+    let d = open_any(&p);
+    assert_eq!(d.tracks.len(), 1, "{label}");
+    assert_eq!(d.tracks[0].mode, label);
+    assert!(!d.tracks[0].audio && d.tracks[0].end == 20, "{label}: {:?}", d.tracks[0]);
+    assert!(user(&d, 0, 20) == data, "{label}: the user data differs");
+    assert!(user(&d, 7, 3) == data[7 * U..10 * U], "{label}: sectors from the middle differ");
+    let e = Disc::open_audio(Arc::new(StdFs), &p).unwrap_err();
+    assert!(e.is(ErrorKind::NoAudio), "{label}: a data disc opened for music: {e}");
+}
+
+fn cue(mode: &str) -> String {
+    format!("FILE \"d.bin\" BINARY\nTRACK 01 {mode}\nINDEX 01 00:00:00\n")
 }
 
 #[test]
+fn user_data_of_cooked_2048_byte_sectors() {
+    check_mode("d.cue", &cue("MODE1/2048"), "MODE1/2048", Form::Cooked, false);
+}
+
+#[test]
+fn user_data_of_mode2_form1_at_2336() {
+    check_mode("d.cue", &cue("MODE2/2336"), "MODE2/2336", Form::Mode2_2336, false);
+}
+
+#[test]
+fn user_data_of_raw_mode1_at_2352() {
+    check_mode("d.cue", &cue("MODE1/2352"), "MODE1/2352", Form::Mode1, false);
+}
+
+#[test]
+fn user_data_of_raw_mode2_form1_at_2352() {
+    check_mode("d.cue", &cue("MODE2/2352"), "MODE2/2352", Form::Mode2, false);
+}
+
+#[test]
+fn user_data_of_raw_sectors_with_subchannel_at_2448() {
+    let toc = |mode: &str| format!("CD_ROM\nTRACK {mode} RW_RAW\nDATAFILE \"d.bin\"\n");
+    check_mode("d.toc", &toc("MODE1_RAW"), "MODE1/2352", Form::Mode1, true);
+    check_mode("d.toc", &toc("MODE2_RAW"), "MODE2/2352", Form::Mode2, true);
+}
+
+/// An audio track's sector, or one in no track, is a plain error, never audio read as data.
+#[test]
+fn an_audio_sector_has_no_user_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = payload(10);
+    let mut bin = sectors(&data, Form::Mode1, false);
+    bin.extend_from_slice(&vec![0x11u8; 80 * 2352]);
+    write(dir.path(), "m.bin", &bin);
+    let sheet = b"FILE \"m.bin\" BINARY\nTRACK 01 MODE1/2352\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:10\n";
+    let d = open_any(&write(dir.path(), "m.cue", sheet));
+    assert!(user(&d, 0, 10) == data, "the data track differs");
+    let mut b = vec![0u8; U];
+    let e = d.read_user_data(12, &mut b).unwrap_err();
+    assert!(e.to_string().contains("isn't in a data track"), "{e}");
+    let e = d.read_user_data(9, &mut vec![0u8; 2 * U]).unwrap_err();
+    assert!(e.to_string().contains("isn't in a data track"), "a read running into audio: {e}");
+    assert!(d.read_user_data(90_000, &mut b).is_err(), "past the end");
+    assert!(d.read_user_data(0, &mut b[..100]).is_err(), "user data comes in whole sectors");
+    let d = Arc::new(d);
+    assert!(d.user_data(2).is_none(), "an audio track has no user data");
+}
+
+#[cfg(feature = "audio")]
+#[test]
 fn a_mixed_disc_plays_its_audio_and_reads_its_data() {
+    use super::util::tone;
+    use crate::Stream;
     let dir = tempfile::tempdir().unwrap();
     let data = payload(10);
     let pcm = tone(0, 80, 440.0);
@@ -173,13 +219,14 @@ fn bare_images_with_no_sheet_are_one_data_track() {
         assert!(user(&d, 0, 40) == b, "{name}: the user data differs");
     }
     // Sound with no sheet is still one long audio track.
-    let pcm = tone(0, 300, 440.0);
+    let pcm: Vec<u8> =
+        (0..300 * 588).flat_map(|i| (((i as f64 * 0.0627).sin() * 9000.0) as i16).to_le_bytes().repeat(2)).collect();
     let d = Disc::open_audio(Arc::new(StdFs), &write(dir.path(), "music.bin", &pcm)).unwrap();
     assert!(d.tracks.len() == 1 && d.tracks[0].audio, "{:?}", d.tracks);
 }
 
 #[test]
-fn toc_ccd_nrg_and_chd_data_tracks_read_back() {
+fn toc_and_ccd_data_tracks_read_back() {
     let dir = tempfile::tempdir().unwrap();
     let data = payload(12);
 
@@ -199,12 +246,22 @@ fn toc_ccd_nrg_and_chd_data_tracks_read_back() {
     assert!(user(&d, 0, 12) == data, "TOC MODE1");
 
     write(dir.path(), "c.img", &sectors(&data, Form::Mode2, false));
-    let e = super::ccd::ccd_entry_text;
+    let e = ccd_entry_text;
     let ccd = e(0, 1, 1, 4, 0) + &e(1, 1, 0xa2, 4, 12) + "[TRACK 1]\nMODE=2\nINDEX 1=0\n";
     let d = open_any(&write(dir.path(), "c.ccd", ccd.as_bytes()));
     assert_eq!(d.tracks[0].mode, "MODE2/2352");
     assert!(user(&d, 0, 12) == data, "CloneCD Mode 2");
+}
 
+#[cfg(feature = "audio")]
+#[test]
+fn nrg_and_chd_data_tracks_read_back() {
+    use super::{
+        chd::{ChdImage, track_line},
+        nrg::{NrgBuilder, dao, dt},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let data = payload(12);
     let body = sectors(&data, Form::Cooked, false);
     let lim = body.len() as i64;
     let mut nrg = NrgBuilder::new(body);
@@ -280,8 +337,11 @@ pub(crate) fn mds(medium: u16, session_end: u32, tracks: &[MdsTrack]) -> Vec<u8>
     b
 }
 
+#[cfg(feature = "audio")]
 #[test]
 fn an_alcohol_cd_with_audio_and_data_opens_through_either_file() {
+    use super::util::tone;
+    use crate::{SECTOR_BYTES, Stream};
     let dir = tempfile::tempdir().unwrap();
     let pcm = tone(0, 75, 330.0);
     let data = payload(30);
@@ -417,7 +477,7 @@ fn a_file_system_reads_from_inside_any_image() {
     assert_eq!(read_hello(d, 1), b"hello", "bare ISO");
     // A raw Mode 1 image, opened through its CloneCD sheet.
     write(dir.path(), "r.img", &sectors(&iso, Form::Mode1, false));
-    let e = super::ccd::ccd_entry_text;
+    let e = ccd_entry_text;
     let ccd = e(0, 1, 1, 4, 0) + &e(1, 1, 0xa2, 4, n as i64);
     let d = open_any(&write(dir.path(), "r.ccd", ccd.as_bytes()));
     assert_eq!(read_hello(d, 1), b"hello", "CloneCD");

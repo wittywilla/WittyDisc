@@ -7,9 +7,11 @@
 //! MAME CHD (LZMA, zlib and FLAC hunks) and bare raw images into a [`Disc`]: its tracks, with the
 //! sectors behind them, CD-TEXT and the rest of what the image says. A data track's user data is read
 //! with [`Disc::read_user_data`] whatever its sector mode, so a DVD or Blu-ray file system can be read
-//! from inside an image; an audio CD's tracks play as one gapless [`Stream`], readable at any offset
-//! by any number of listeners, as PCM, WAV or FLAC (its own encoder), with de-emphasis and loops. It
-//! also works out an audio disc's ids for album lookups, reads CD+G graphics and checks a whole disc.
+//! from inside an image. With the `audio` feature, an audio CD's tracks play as one gapless
+//! `Stream`, readable at any offset by any number of listeners, as PCM, WAV or FLAC (its own
+//! encoder), with de-emphasis and loops, and it also reads CD-TEXT and CD+G graphics, works out an
+//! audio disc's ids for album lookups and checks a whole disc. Without it (the DVD and Blu-ray
+//! modules) none of that is compiled, and CD-TEXT and graphics are simply not read.
 //!
 //! No reader recurses on what an image says, and every chain an image controls is capped, so a
 //! crafted image can't run a small stack out (see the small-stack tests).
@@ -20,13 +22,17 @@ mod bits;
 mod ccd;
 mod cdtext;
 mod chd;
+#[cfg(feature = "audio")]
 mod check;
 mod cue;
 mod disc;
+#[cfg(feature = "audio")]
 mod discid;
 mod error;
+#[cfg(feature = "audio")]
 pub mod flac;
 pub mod fs;
+#[cfg(feature = "audio")]
 mod graphics;
 mod inspect;
 mod lzma;
@@ -34,6 +40,7 @@ mod mds;
 mod nrg;
 mod sheetfiles;
 mod source;
+#[cfg(feature = "audio")]
 mod stream;
 mod toc;
 mod userdata;
@@ -41,11 +48,14 @@ mod userdata;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "audio")]
 pub use check::{Facts, Finding, Report, Severity};
 pub use disc::{is_image_name, may_be_raw};
+#[cfg(feature = "audio")]
 pub use discid::Toc;
 pub use error::{Error, ErrorKind, Result};
 pub use sheetfiles::sheet_files;
+#[cfg(feature = "audio")]
 pub use stream::{HIDDEN_TRACK_NUMBER, MAX_LOOPS, Stream, Wav};
 pub use userdata::UserData;
 
@@ -194,6 +204,7 @@ pub(crate) struct Extent {
 }
 
 /// Where a disc's CD+G subcode packets are.
+#[cfg(feature = "audio")]
 #[derive(Clone)]
 pub(crate) struct Subcode {
     pub(crate) src: Src,
@@ -253,6 +264,7 @@ pub struct Disc {
     /// The files opened, by path, with their sizes.
     #[serde(skip)]
     pub(crate) files: HashMap<PathBuf, (Src, u64)>,
+    #[cfg(feature = "audio")]
     #[serde(skip)]
     pub(crate) sub: Option<Subcode>,
 }
