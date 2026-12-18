@@ -161,11 +161,11 @@ installed).
 ## The `disc.playback` shared feature
 
 Another module, such as WittyTV's disc channels and clip preview, plays a disc's titles without its menus
-through the shared feature `disc.playback` 1.0.0. The contract is `contract/disc.playback.json`.
+through the shared feature `disc.playback` 1.1.0. The contract is `contract/disc.playback.json`.
 
 | Call | Request | Answer |
 |---|---|---|
-| `titles` | `{item}` | `{kind, main, titles: [{n, durationSec, chapters, main?}]}` |
+| `titles` | `{item, ttn?}` | `{kind, main, titles: [{n, durationSec, chapters, main?, scenes?}]}`. The title asked for (0 is the main one) carries `scenes: [{n, start, label?}]`. A scene ends where the next starts, and the last ends at the title's end. Only that title is started, because a disc may have hundreds |
 | `stream` | `{item, ttn?, chapter?}` (title 0: the main one; chapter 0: the start) | `{ttn, url, token, durationSec}`: the host's stream of that title, from that chapter |
 
 A disc module offers it in three steps:

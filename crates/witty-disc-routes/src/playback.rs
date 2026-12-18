@@ -15,7 +15,7 @@ use crate::{Config, files::host_disc, stream};
 /// The feature's name.
 pub const NAME: &str = "disc.playback";
 /// The contract's version.
-pub const VERSION: &str = "1.0.0";
+pub const VERSION: &str = "1.1.0";
 
 /// The feature's contract: its calls and their schemas.
 pub const CONTRACT: &str = include_str!("../../../contract/disc.playback.json");
@@ -55,8 +55,49 @@ pub struct Titles {
     pub kind: String,
     /// The main title's number.
     pub main: i64,
-    /// Every title, with its length and chapter count.
-    pub titles: Vec<TitleInfo>,
+    /// Every title, with its length and chapter count; the one asked for also with its scenes.
+    pub titles: Vec<Title>,
+}
+
+/// One title of [`Titles`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Title {
+    /// Its number, length, chapter count and whether it is the main one.
+    #[serde(flatten)]
+    pub info: TitleInfo,
+    /// Its chapters, when this is the title asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scenes: Option<Vec<Scene>>,
+}
+
+/// A chapter of a title: where it starts and its name. It ends where the next starts, the last at the title's end.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Scene {
+    /// The chapter's number, from 1.
+    pub n: i64,
+    /// Seconds into the title.
+    pub start: f64,
+    /// An administrator's name for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// A title's scenes from its chapter starts and names: names that are empty or missing give no label.
+pub fn scenes(starts: &[f64], names: &[String]) -> Vec<Scene> {
+    starts
+        .iter()
+        .enumerate()
+        .map(|(i, &start)| Scene {
+            n: i as i64 + 1,
+            start: if start.is_finite() {
+                start.max(0.0)
+            } else {
+                0.0
+            },
+            label: names.get(i).filter(|l| !l.trim().is_empty()).cloned(),
+        })
+        .collect()
 }
 
 /// The answer to `stream`.
@@ -116,12 +157,50 @@ async fn with_disc<T: Send + 'static>(
 }
 
 async fn titles(cfg: Config, cx: Cx, q: Value) -> Result<Titles, Problem> {
+    let asked_title = q.get("ttn").is_some();
     let ask: Ask = serde_json::from_value(q).map_err(|e| bad(&e.to_string()))?;
-    let info = with_disc(&cfg, &cx, &ask.item, |s| s.info()).await?;
+    let want = ask.ttn;
+    let (info, starts) = with_disc(&cfg, &cx, &ask.item, move |s| {
+        let info = s.info();
+        // Only the title asked for is started, to read its chapter starts: a disc may have hundreds.
+        let starts = asked_title
+            .then(|| chosen(&info, want).map(|t| t.n))
+            .flatten()
+            .and_then(|ttn| {
+                s.start(&Start::Title { ttn, chapter: 0 })
+                    .title
+                    .map(|v| (ttn, v.chapters))
+            });
+        (info, starts)
+    })
+    .await?;
+    if asked_title && starts.is_none() {
+        return Err(Problem::new(
+            404,
+            "DISC404",
+            "The disc has no such title",
+            "",
+        ));
+    }
+    let names = match (&starts, &cfg.labels) {
+        (Some((ttn, _)), Some(l)) => l.chapter_names(&cx, &ask.item, *ttn).await,
+        _ => vec![],
+    };
+    let titles = info
+        .titles
+        .into_iter()
+        .map(|t| {
+            let scenes = starts
+                .as_ref()
+                .filter(|(n, _)| *n == t.n)
+                .map(|(_, c)| scenes(c, &names));
+            Title { info: t, scenes }
+        })
+        .collect();
     Ok(Titles {
         kind: info.kind,
         main: info.main,
-        titles: info.titles,
+        titles,
     })
 }
 
@@ -170,6 +249,20 @@ mod tests {
             chapters: 1,
             main,
         }
+    }
+
+    #[test]
+    fn scenes_start_where_the_disc_says_and_carry_only_real_names() {
+        let names = vec![String::new(), "The harbour".into()];
+        let got = scenes(&[0.0, 600.5, f64::NAN, 1800.0], &names);
+        assert_eq!(
+            got.iter().map(|s| (s.n, s.start)).collect::<Vec<_>>(),
+            [(1, 0.0), (2, 600.5), (3, 0.0), (4, 1800.0)]
+        );
+        assert_eq!(
+            got.iter().map(|s| s.label.as_deref()).collect::<Vec<_>>(),
+            [None, Some("The harbour"), None, None]
+        );
     }
 
     #[test]

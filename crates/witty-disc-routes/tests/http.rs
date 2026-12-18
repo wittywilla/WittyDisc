@@ -53,6 +53,7 @@ impl Session for Fake {
         let title = matches!(how, Start::Title { .. }).then(|| TitleView {
             ttn: 1,
             chapter: 1,
+            chapters: vec![0.0, 600.5, 1800.0],
             ..Default::default()
         });
         Presentation {
@@ -906,6 +907,39 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
     assert_eq!(t["titles"][0]["n"], 1);
     assert_eq!(t["titles"][0]["chapters"], 3);
     assert!(t["titles"][0]["durationSec"].as_f64().is_some());
+    assert!(
+        t["titles"][0].get("scenes").is_none(),
+        "scenes only for the title asked for"
+    );
+    // Asked with a title, it carries its scenes: each chapter's start, and an administrator's name for it.
+    let names = json!({"titles": {}, "chapters": {"1": {"2": "The harbour"}}});
+    assert_eq!(
+        put(&h, &admin(), "/views/disc-names/item-7", names)
+            .await
+            .status,
+        200
+    );
+    let t1 = c
+        .call_feature(
+            "disc.playback",
+            "titles",
+            &json!({"item": "item-7", "ttn": 0}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        t1["titles"][0]["scenes"],
+        json!([{"n": 1, "start": 0.0}, {"n": 2, "start": 600.5, "label": "The harbour"}, {"n": 3, "start": 1800.0}])
+    );
+    let e = c
+        .call_feature(
+            "disc.playback",
+            "titles",
+            &json!({"item": "item-7", "ttn": 9}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.status, 404);
     // Title 0 is the main one; the answer is the host's stream and the title's length.
     let s = c
         .call_feature(
