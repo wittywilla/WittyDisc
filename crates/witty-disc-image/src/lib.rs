@@ -138,6 +138,7 @@ pub struct Track {
     pub text: Text,
 }
 
+#[cfg(feature = "audio")]
 pub(crate) fn is_zero_ref(v: &i64) -> bool {
     *v == 0
 }

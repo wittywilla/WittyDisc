@@ -53,6 +53,7 @@ impl<'a> FlacBits<'a> {
     }
 
     /// Takes up to 32 bits as a two's complement number.
+    #[cfg(feature = "audio")]
     pub(crate) fn signed(&mut self, n: u32) -> i32 {
         if n == 0 {
             return 0;
@@ -84,6 +85,7 @@ impl<'a> FlacBits<'a> {
     }
 
     /// Counts zero bits up to the next one bit, and takes them all.
+    #[cfg(feature = "audio")]
     pub(crate) fn unary(&mut self) -> u32 {
         let mut count = 0u32;
         loop {
@@ -104,6 +106,7 @@ impl<'a> FlacBits<'a> {
     }
 
     /// Drops bits up to the next whole byte.
+    #[cfg(feature = "audio")]
     pub(crate) fn align(&mut self) {
         let drop = self.n & 7;
         self.acc = if drop == 0 {
@@ -115,11 +118,13 @@ impl<'a> FlacBits<'a> {
     }
 
     /// How many whole bytes have been taken. Call it after align.
+    #[cfg(feature = "audio")]
     pub(crate) fn byte_pos(&self) -> usize {
         self.pos - (self.n / 8) as usize
     }
 }
 
+#[cfg(feature = "audio")]
 const fn crc_tables() -> ([u8; 256], [u16; 256]) {
     let mut t8 = [0u8; 256];
     let mut t16 = [0u16; 256];
@@ -148,14 +153,17 @@ const fn crc_tables() -> ([u8; 256], [u16; 256]) {
     (t8, t16)
 }
 
+#[cfg(feature = "audio")]
 const TABLES: ([u8; 256], [u16; 256]) = crc_tables();
 
 /// FLAC's frame header checksum (polynomial 0x07).
+#[cfg(feature = "audio")]
 pub(crate) fn crc8(b: &[u8]) -> u8 {
     b.iter().fold(0u8, |c, &x| TABLES.0[usize::from(c ^ x)])
 }
 
 /// FLAC's frame checksum (polynomial 0x8005).
+#[cfg(feature = "audio")]
 pub(crate) fn crc16(b: &[u8]) -> u16 {
     b.iter().fold(0u16, |c, &x| {
         (c << 8) ^ TABLES.1[usize::from(((c >> 8) as u8) ^ x)]

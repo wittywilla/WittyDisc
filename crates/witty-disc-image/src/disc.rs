@@ -236,6 +236,7 @@ impl Disc {
     }
 
     /// A track by number, to change.
+    #[cfg(feature = "audio")]
     pub(crate) fn track_mut(&mut self, n: i64) -> Option<&mut Track> {
         self.tracks.iter_mut().find(|t| t.number == n)
     }

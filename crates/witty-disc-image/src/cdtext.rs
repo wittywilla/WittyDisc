@@ -182,6 +182,7 @@ pub(crate) fn crc_ccitt(b: &[u8]) -> u16 {
 }
 
 /// Bytes in ISO 8859-1 as text.
+#[cfg(feature = "audio")]
 fn latin1(b: &[u8]) -> String {
     b.iter().map(|&c| char::from(c)).collect()
 }

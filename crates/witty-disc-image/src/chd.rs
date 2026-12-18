@@ -1047,7 +1047,7 @@ impl ChdFile {
     }
 
     /// Reads bytes of the file at an offset, as the hunks' codecs see them.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "audio"))]
     pub(crate) fn read_bytes_for_test(&self, p: &mut [u8], off: u64) -> bool {
         self.read_bytes(p, off).is_ok()
     }
