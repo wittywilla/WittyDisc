@@ -53,9 +53,9 @@ fn mds_mode(mode: u8, sector: i64) -> Option<&'static str> {
         (0x09, 2352) => "AUDIO",
         (0x02 | 0x0a, 2048) => "MODE1/2048",
         (0x02 | 0x0a, 2352) => "MODE1/2352",
-        (0x0b | 0x0c | 0x0d, 2048) => "MODE2/2048",
-        (0x0b | 0x0c | 0x0d, 2336) => "MODE2/2336",
-        (0x0b | 0x0c | 0x0d, 2352) => "MODE2/2352",
+        (0x0b..=0x0d, 2048) => "MODE2/2048",
+        (0x0b..=0x0d, 2336) => "MODE2/2336",
+        (0x0b..=0x0d, 2352) => "MODE2/2352",
         (0x0d, 2324) => "MODE2/2324",
         _ => return None,
     })

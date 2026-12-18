@@ -328,11 +328,14 @@ fn raw_audio_image() {
     let p = write(dir.path(), "music.iso", &tone(0, 900, 440.0));
     let d = open(&p).unwrap();
     assert!(d.format == "raw" && d.tracks.len() == 1 && d.tracks[0].end == 900 && has_warning(&d, "no-sheet"), "disc = {d:?}");
-    // A data disc isn't audio, whatever its size.
+    // A data disc isn't audio, whatever its size: it opens as one data track, and not for music.
     let mut data = vec![0u8; 900 * SB];
     data[16 * 2048..16 * 2048 + 6].copy_from_slice(b"\x01CD001");
-    let err = open(&write(dir.path(), "data.iso", &data)).unwrap_err();
-    assert!(err.is(ErrorKind::NotCd), "err = {err}");
+    let iso = write(dir.path(), "data.iso", &data);
+    let err = open(&iso).unwrap_err();
+    assert!(err.is(ErrorKind::NoAudio), "err = {err}");
+    let d = crate::Disc::open(std::sync::Arc::new(crate::fs::StdFs), &iso).unwrap();
+    assert!(d.format == "iso" && d.tracks.len() == 1 && !d.tracks[0].audio, "disc = {d:?}");
     // Noise of the right size isn't either.
     let data = XorShift::new(12).bytes(900 * SB);
     let err = open(&write(dir.path(), "rand.bin", &data)).unwrap_err();

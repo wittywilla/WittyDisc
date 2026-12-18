@@ -38,8 +38,7 @@ impl Disc {
         if !buf.len().is_multiple_of(USER_DATA_BYTES) {
             return Err(Error::other("user data is read in whole 2048-byte sectors"));
         }
-        let mut lba = lba;
-        for out in buf.chunks_exact_mut(USER_DATA_BYTES) {
+        for (lba, out) in (lba..).zip(buf.chunks_exact_mut(USER_DATA_BYTES)) {
             let Some(track) = self.tracks.iter().find(|t| !t.audio && t.pregap <= lba && lba < t.end) else {
                 return Err(Error::other(format!("sector {lba} isn't in a data track")));
             };
@@ -62,7 +61,6 @@ impl Disc {
                     }
                 }
             }
-            lba += 1;
         }
         Ok(())
     }
