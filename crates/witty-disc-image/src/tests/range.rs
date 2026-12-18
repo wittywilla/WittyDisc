@@ -9,7 +9,7 @@ use super::images::{Form, cue, iso_with_hello, payload, read_hello, sectors};
 use crate::{
     Disc, USER_DATA_BYTES,
     fs::{
-        Fs, ReadAt,
+        Fs,
         range::{RANGE_BLOCK, RANGE_PART, RangeFs, RangePart, RangeSource, relative},
     },
 };
@@ -227,15 +227,16 @@ fn a_sheet_and_its_image_open_through_the_source() {
 #[test]
 fn a_name_in_another_case_is_found_only_if_the_source_finds_it() {
     let data = payload(4);
-    let sheet = "FILE \"D.BIN\" BINARY\nTRACK 01 MODE1/2048\nINDEX 01 00:00:00\n";
-    let files = [
-        ("d.cue", sheet.as_bytes().to_vec()),
-        ("d.bin", sectors(&data, Form::Cooked, false)),
-    ];
-    // Exactly: the listing the engine would look through isn't there, so the sheet's file is missing.
+    let image = sectors(&data, Form::Cooked, false);
+    let sheet = |file: &str| format!("FILE \"{file}\" BINARY\nTRACK 01 MODE1/2048\nINDEX 01 00:00:00\n");
+    // A sheet naming its own image in another case finds it anyway: the image named like the
+    // sheet stands in for a missing one.
+    let s = Served::with(&[("d.cue", sheet("D.BIN").into_bytes()), ("d.bin", image.clone())]);
+    assert!(Disc::open(fs_of(&s), &RangeFs::path_of("d.cue")).is_ok());
+    // Another name in another case: with nothing to list, only a source that folds case finds it.
+    let files = [("d.cue", sheet("TRACK.BIN").into_bytes()), ("track.bin", image)];
     let s = Served::with(&files);
     assert!(Disc::open(fs_of(&s), &RangeFs::path_of("d.cue")).is_err());
-    // A source that folds case finds it.
     let fold = Arc::new(Served {
         files: files
             .iter()
