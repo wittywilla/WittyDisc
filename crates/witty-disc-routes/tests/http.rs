@@ -170,7 +170,9 @@ async fn child() {
         disc_play_query(&cx, &item).await
     }
     let router = routes(config()).route("/test/play-query/{item}", witty::web::get(query));
-    let _ = Module::new().routes(router).run().await;
+    let _ = witty_disc_routes::playback::playback(Module::new().routes(router), &config())
+        .run()
+        .await;
 }
 
 /// Every route of the module, as the manifest's routes document says them.
@@ -262,6 +264,8 @@ fn start_with(more: impl FnOnce(Options) -> Options) -> (tempfile::TempDir, Witt
                         {"capability": "media.read", "why": "The test needs it."},
                         {"capability": "store", "why": "The test needs it."}]});
     let manifest = merged(manifest, manifest_fragment("views", &["disc"]));
+    let manifest = merged(manifest, witty_disc_routes::playback::manifest_fragment());
+    witty_disc_routes::playback::write_contract(dir.path()).unwrap();
     for (name, text) in [
         ("witty.json", manifest.to_string()),
         ("api.json", routes.to_string()),
@@ -887,4 +891,53 @@ async fn a_copy_protected_disc_is_refused_and_gets_no_chapter_picture() {
     assert_eq!(a.status, 404);
     // The unprotected disc beside it still opens.
     assert!(!open(&h, &who).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playback() {
+    let (_dir, h) = start();
+    // The caller is another module: it holds `features.use`.
+    let uses = ["features.use".to_owned()];
+    let c = h.client_with(Some(&sam()), &uses);
+    let t = c
+        .call_feature("disc.playback", "titles", &json!({"item": "item-7"}))
+        .await
+        .unwrap();
+    assert_eq!(t["titles"][0]["n"], 1);
+    assert_eq!(t["titles"][0]["chapters"], 3);
+    assert!(t["titles"][0]["durationSec"].as_f64().is_some());
+    // Title 0 is the main one; the answer is the host's stream and the title's length.
+    let s = c
+        .call_feature(
+            "disc.playback",
+            "stream",
+            &json!({"item": "item-7", "ttn": 0, "chapter": 2}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(s["ttn"], 1);
+    assert_eq!(s["url"], "/hls/fixed");
+    assert_eq!(s["durationSec"], t["titles"][0]["durationSec"]);
+    // No such title, not a disc, and a copy-protected disc are each refused.
+    let e = c
+        .call_feature(
+            "disc.playback",
+            "stream",
+            &json!({"item": "item-7", "ttn": 9}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.status, 404);
+    let e = c
+        .call_feature("disc.playback", "titles", &json!({"item": "item-1"}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.status, 400);
+    let (_d2, h2) = start_with(protected);
+    let e = h2
+        .client_with(Some(&sam()), &uses)
+        .call_feature("disc.playback", "titles", &json!({"item": "item-50"}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.status, 403);
 }

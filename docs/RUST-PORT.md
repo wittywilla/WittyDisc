@@ -158,6 +158,33 @@ the SDK pin. Tests: `views::tests` in the crate, the manifest check in `tests/ht
 `node --test views/test/*.test.mjs` (also run by `views::tests::the_views_logic_passes_its_node_tests` when node is
 installed).
 
+## The `disc.playback` shared feature
+
+Another module, such as WittyTV's disc channels and clip preview, plays a disc's titles without its menus
+through the shared feature `disc.playback` 1.0.0. The contract is `contract/disc.playback.json`.
+
+| Call | Request | Answer |
+|---|---|---|
+| `titles` | `{item}` | `{kind, main, titles: [{n, durationSec, chapters, main?}]}` |
+| `stream` | `{item, ttn?, chapter?}` (title 0: the main one; chapter 0: the start) | `{ttn, url, token, durationSec}`: the host's stream of that title, from that chapter |
+
+A disc module offers it in three steps:
+1. Call `witty_disc_routes::playback::playback(module, &config)` on its `Module`.
+2. Merge `playback::manifest_fragment()` into `witty.json`. The fragment holds `provides` and the
+   `features.provide` permission.
+3. Have its build call `playback::write_contract(package_root)`.
+
+The caller declares `uses: [{"name": "disc.playback", "range": ">=1.0.0 <2.0.0"}]` and the
+`features.use` permission.
+
+The rules match the disc player's:
+- A copy-protected disc answers 403.
+- An item that isn't a disc answers 400.
+- A missing title answers 404.
+- The viewer's parental limits apply through the module's preferences.
+
+The test is `tests/http.rs::another_module_lists_a_discs_titles_and_streams_one_through_disc_playback`.
+
 ## Windows handoff
 
 - Build and test: `cargo test --workspace` in `D:\WittyDev\Github\WittyDisc` (`ssh windows-pc`); CI runs it on

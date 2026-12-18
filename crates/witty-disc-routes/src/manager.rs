@@ -292,7 +292,7 @@ impl Discs {
 }
 
 /// A refused disc answers in the viewer's words; a protected one is a 403.
-fn refusal(e: witty_disc_session::BoxError) -> Problem {
+pub(crate) fn refusal(e: witty_disc_session::BoxError) -> Problem {
     let words = witty_disc_session::plain_reason(&*e);
     if witty_disc_session::is_protected(&*e) {
         Problem::new(403, "DISC403", "This disc is copy-protected", words)

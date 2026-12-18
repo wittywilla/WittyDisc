@@ -1,0 +1,75 @@
+{
+  "$schema": "https://schemas.wittymediaserver.com/module/7/feature.json",
+  "name": "disc.playback",
+  "title": "Disc playback",
+  "version": "1.0.0",
+  "calls": [
+    {
+      "name": "titles",
+      "summary": "A disc's titles (Blu-ray playlists), each with its length and how many chapters it has, and which is the main one.",
+      "request": {
+        "type": "object",
+        "required": ["item"],
+        "additionalProperties": false,
+        "properties": { "item": { "type": "string", "minLength": 1, "maxLength": 200 } }
+      },
+      "response": {
+        "type": "object",
+        "required": ["kind", "main", "titles"],
+        "properties": {
+          "kind": { "type": "string" },
+          "main": { "type": "integer" },
+          "titles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["n", "durationSec", "chapters"],
+              "properties": {
+                "n": { "type": "integer", "minimum": 0 },
+                "durationSec": { "type": "number", "minimum": 0 },
+                "chapters": { "type": "integer", "minimum": 0 },
+                "main": { "type": "boolean" }
+              }
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "request": { "item": "item-7" },
+          "response": { "kind": "dvd", "main": 1, "titles": [{ "n": 1, "durationSec": 5400, "chapters": 3, "main": true }] }
+        }
+      ]
+    },
+    {
+      "name": "stream",
+      "summary": "Plays one title from a chapter, without the disc's menus: the host's stream address and the title's length. Title 0 is the main one; chapter 0 is the start.",
+      "request": {
+        "type": "object",
+        "required": ["item"],
+        "additionalProperties": false,
+        "properties": {
+          "item": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "ttn": { "type": "integer", "minimum": 0 },
+          "chapter": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "response": {
+        "type": "object",
+        "required": ["ttn", "url", "token", "durationSec"],
+        "properties": {
+          "ttn": { "type": "integer" },
+          "url": { "type": "string" },
+          "token": { "type": "string" },
+          "durationSec": { "type": "number", "minimum": 0 }
+        }
+      },
+      "examples": [
+        {
+          "request": { "item": "item-7", "ttn": 0, "chapter": 2 },
+          "response": { "ttn": 1, "url": "/api/v2/stream/abc/index.m3u8", "token": "abc", "durationSec": 5400 }
+        }
+      ]
+    }
+  ]
+}

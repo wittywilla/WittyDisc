@@ -14,6 +14,7 @@
 mod dialogs;
 mod files;
 mod manager;
+pub mod playback;
 mod stream;
 mod thumbs;
 pub mod views;
