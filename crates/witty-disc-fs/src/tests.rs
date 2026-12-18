@@ -272,3 +272,27 @@ fn a_video_ts_folder_is_labelled_with_the_disc_around_it() {
     assert_eq!(d.label(), "My Disc");
     assert_eq!(d.files()[0].path, "VIDEO_TS/VIDEO_TS.IFO");
 }
+
+/// A folder nested far deeper than any disc is listed only as deep as a disc
+/// goes, and opening it neither fails nor recurses without end.
+#[test]
+fn folders_nested_without_end_stop_at_a_depth() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut deep = dir.path().join("BDMV");
+    for _ in 0..40 {
+        deep.push("D");
+    }
+    fs::create_dir_all(&deep).unwrap();
+    fs::write(dir.path().join("BDMV/index.bdmv"), b"INDX0200").unwrap();
+    fs::write(deep.join("far.bin"), b"x").unwrap();
+    let d = open_path(dir.path()).unwrap();
+    assert!(
+        d.files()
+            .iter()
+            .any(|e| e.path.eq_ignore_ascii_case("BDMV/index.bdmv"))
+    );
+    assert!(
+        d.files().iter().all(|e| !e.path.ends_with("far.bin")),
+        "a file 41 folders down is listed"
+    );
+}

@@ -94,7 +94,7 @@ fn read_long_ad(b: &[u8]) -> LongAd {
 // extents of a gigabyte has a few hundred, a fragmented rewritable disc some
 // thousands.
 /// Directory levels.
-const MAX_UDF_DEPTH: u32 = 32;
+pub(crate) const MAX_UDF_DEPTH: u32 = 32;
 /// Bytes of one directory.
 const MAX_UDF_DIR: i64 = 64 << 20;
 /// Allocation extent blocks one file's descriptors may continue into.

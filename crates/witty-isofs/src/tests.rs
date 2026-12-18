@@ -347,3 +347,64 @@ fn fuzz_open() {
         let _ = d.read_sectors(1, 1);
     }
 }
+
+/// The deepest path the index holds, in folders.
+fn deepest(d: &Disc) -> usize {
+    d.files()
+        .iter()
+        .map(|f| f.path.trim_matches('/').split('/').count())
+        .max()
+        .unwrap_or(0)
+}
+
+/// Opens `img` on a thread with a small stack: a disc that nests its folders
+/// without end must neither overflow the stack nor hang.
+fn open_on_small_stack(img: Vec<u8>) -> Disc {
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .stack_size(256 << 10)
+        .spawn(move || {
+            let _ = tx.send(open_bytes(&img));
+        })
+        .unwrap();
+    rx.recv_timeout(Duration::from_secs(20))
+        .expect("a deeply nested image is opened, not hung or crashed")
+        .expect("a deeply nested image still opens")
+}
+
+/// An ISO 9660 image whose folders nest 200 deep (each sector a folder holding
+/// the next) is walked only as deep as a disc goes.
+#[test]
+fn iso_folders_nested_without_end_stop_at_a_depth() {
+    const LEVELS: usize = 200;
+    let mut img = iso_image(&[iso_dir_record("D", 21, SECTOR as u32, true)]);
+    img.resize((22 + LEVELS) * S, 0);
+    for i in 0..LEVELS {
+        let rec = iso_dir_record("D", (22 + i) as u32, SECTOR as u32, true);
+        copy_at(&mut img, (21 + i) * S, &rec);
+    }
+    let d = open_on_small_stack(img);
+    let depth = deepest(&d);
+    assert!(
+        (16..=17).contains(&depth),
+        "walked {depth} folders deep, want the ISO 9660 limit of 16"
+    );
+}
+
+/// A UDF image whose folders nest 90 deep is walked only to MAX_UDF_DEPTH.
+#[test]
+fn udf_folders_nested_without_end_stop_at_a_depth() {
+    const LEVELS: u32 = 90;
+    let mut img = udf_image(|b| udf_embedded(b, 261, 4, 0, &udf_fid("D", 4, true)));
+    for blk in 4..4 + LEVELS {
+        let at = (300 + blk) as usize * S;
+        udf_embedded(&mut img[at..], 261, 4, 0, &udf_fid("D", blk + 1, true));
+    }
+    let d = open_on_small_stack(img);
+    let depth = deepest(&d);
+    let limit = crate::udf::MAX_UDF_DEPTH as usize;
+    assert!(
+        (limit..=limit + 1).contains(&depth),
+        "walked {depth} folders deep, want the UDF limit of {limit}"
+    );
+}
