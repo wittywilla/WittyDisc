@@ -267,7 +267,7 @@ impl State {
             .host()
             .get_item(item, &host::GetItemParams::default())
             .await
-            .map_err(|_| none())?;
+            .map_err(crate::files::lost_item)?;
         if self.cfg.kinds.contains(&it.kind.as_str()) {
             Ok(it)
         } else {

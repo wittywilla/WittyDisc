@@ -75,6 +75,17 @@ pub(crate) fn file_path(f: &host::ItemFile) -> &str {
     if f.path.is_empty() { &f.name } else { &f.path }
 }
 
+/// What a failed item lookup means here. An item the host doesn't have, or that this person can't see, is "No
+/// such disc"; any other failure (the host not ready, a timeout) passes through as it is, so that a caller sees
+/// it and may try again instead of being told the disc is gone.
+pub(crate) fn lost_item(e: Problem) -> Problem {
+    if matches!(e.status, 403 | 404) {
+        Problem::new(404, "DISC404", "No such disc", "")
+    } else {
+        e
+    }
+}
+
 /// Opens an item's disc from the host: an image file or a folder's files. Refuses an item that isn't one of
 /// `kinds`, or one the person can't see.
 pub async fn host_disc(
@@ -85,7 +96,7 @@ pub async fn host_disc(
     let it = host
         .get_item(item, &host::GetItemParams::default())
         .await
-        .map_err(|_| Problem::new(404, "DISC404", "No such disc", ""))?;
+        .map_err(lost_item)?;
     if !kinds.contains(&it.kind.as_str()) {
         return Err(Problem::new(
             400,
@@ -114,4 +125,21 @@ pub async fn host_disc(
         .await
         .map_err(|e| Problem::new(500, "DISC500", "The disc couldn't be read", e.to_string()))?
         .map_err(|e| Problem::new(422, "DISC422", "This disc can't be read", e.to_string()))
+}
+
+#[cfg(test)]
+mod lost_item_tests {
+    use super::*;
+
+    #[test]
+    fn only_an_item_that_is_not_there_is_no_such_disc() {
+        for status in [403, 404] {
+            let e = lost_item(Problem::new(status, "WM4001", "Not found", ""));
+            assert_eq!((e.status, e.code.as_str()), (404, "DISC404"));
+        }
+        for status in [500, 502, 503] {
+            let e = lost_item(Problem::new(status, "WM3005", "Not ready", ""));
+            assert_eq!((e.status, e.code.as_str()), (status, "WM3005"));
+        }
+    }
 }

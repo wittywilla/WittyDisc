@@ -364,13 +364,18 @@ impl State {
         if !may_use(e.owner, person(cx)) {
             return Err(manager::expired());
         }
-        if cx
+        // Only an item that is gone, or hidden from this person now, ends the session; a host that can't answer
+        // this moment says so instead.
+        if let Err(p) = cx
             .host()
             .get_item(&e.item, &host::GetItemParams::default())
             .await
-            .is_err()
         {
-            return Err(manager::expired());
+            return Err(if matches!(p.status, 403 | 404) {
+                manager::expired()
+            } else {
+                p
+            });
         }
         Ok(e)
     }
@@ -474,7 +479,13 @@ impl State {
         cx.host()
             .get_item(&item, &host::GetItemParams::default())
             .await
-            .map_err(|_| none())?;
+            .map_err(|e| {
+                if matches!(e.status, 403 | 404) {
+                    none()
+                } else {
+                    e
+                }
+            })?;
         let chapters = match self.thumbs.get(&item, ttn) {
             Some(c) => c,
             None => {
@@ -482,9 +493,10 @@ impl State {
                 match self.thumbs.get(&item, ttn) {
                     Some(c) => c,
                     None => {
+                        // Not a disc of this module, or gone: no picture. A host that can't answer says so.
                         let fs = host_disc(cx.host().clone(), &item, self.cfg.kinds)
                             .await
-                            .map_err(|_| none())?;
+                            .map_err(|e| if e.status < 500 { none() } else { e })?;
                         let settings = cx.host().get_settings().await?;
                         let prefs = (self.cfg.prefs)(&settings);
                         let opener = self.cfg.opener.clone();
