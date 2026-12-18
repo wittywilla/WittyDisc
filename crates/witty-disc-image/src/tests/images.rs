@@ -35,7 +35,7 @@ fn ccd_entry_text(n: i64, session: i64, point: i64, control: i64, plba: i64) -> 
 }
 
 /// `n` sectors of user data, each different and not all one value.
-fn payload(n: usize) -> Vec<u8> {
+pub(super) fn payload(n: usize) -> Vec<u8> {
     (0..n * U)
         .map(|i| ((i / U) as u8).wrapping_mul(31) ^ (i as u8).wrapping_mul(7) ^ 0x5a)
         .collect()
@@ -43,7 +43,7 @@ fn payload(n: usize) -> Vec<u8> {
 
 /// How a test stores each 2048 bytes of user data.
 #[derive(Clone, Copy)]
-enum Form {
+pub(super) enum Form {
     Cooked,
     Mode1,
     Mode2,
@@ -51,7 +51,7 @@ enum Form {
 }
 
 /// Stores user data as sectors of a form, with 96 bytes of subchannel after each when `sub`.
-fn sectors(data: &[u8], form: Form, sub: bool) -> Vec<u8> {
+pub(super) fn sectors(data: &[u8], form: Form, sub: bool) -> Vec<u8> {
     let mut out = Vec::new();
     for (i, s) in data.chunks_exact(U).enumerate() {
         let sync = [
@@ -124,7 +124,7 @@ fn check_mode(sheet_name: &str, sheet: &str, label: &str, form: Form, sub: bool)
     );
 }
 
-fn cue(mode: &str) -> String {
+pub(super) fn cue(mode: &str) -> String {
     format!("FILE \"d.bin\" BINARY\nTRACK 01 {mode}\nINDEX 01 00:00:00\n")
 }
 
@@ -484,7 +484,7 @@ fn an_alcohol_cd_with_audio_and_data_opens_through_either_file() {
 }
 
 /// A tiny ISO 9660 file system holding `HELLO.TXT`, as 2048-byte sectors.
-fn iso_with_hello() -> Vec<u8> {
+pub(super) fn iso_with_hello() -> Vec<u8> {
     let mut img = vec![0u8; 40 * U];
     let record = |name: &str, lba: u32, size: u32, dir: bool| {
         let mut l = 33 + name.len();
@@ -522,7 +522,7 @@ impl witty_isofs::Image for Track1 {
     }
 }
 
-fn read_hello(d: Disc, track: i64) -> Vec<u8> {
+pub(super) fn read_hello(d: Disc, track: i64) -> Vec<u8> {
     let d = Arc::new(d);
     let ud = d.user_data(track).expect("a data track");
     let len = ud.len();

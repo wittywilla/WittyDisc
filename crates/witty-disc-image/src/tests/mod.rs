@@ -29,6 +29,7 @@ mod images;
 mod no_network;
 #[cfg(feature = "audio")]
 mod nrg;
+mod range;
 #[cfg(feature = "audio")]
 mod small_stack;
 #[cfg(feature = "audio")]
