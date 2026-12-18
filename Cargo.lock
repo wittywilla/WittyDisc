@@ -1802,6 +1802,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "witty-disc-check"
+version = "0.5.0"
+dependencies = [
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "witty-disc-fs",
+]
+
+[[package]]
 name = "witty-disc-fs"
 version = "0.5.0"
 dependencies = [
