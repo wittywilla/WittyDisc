@@ -58,7 +58,7 @@ witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc" }
 
 ## What it needs
 
-Rust 1.95 or newer. The library is safe Rust (`unsafe` is forbidden) and reads images with positioned reads, never loading one whole. `witty-isofs`, `witty-disc-fs` and `witty-disc-session` depend on `serde`, `serde_json` and `thiserror` only; `witty-disc-routes` adds the WittyModule SDK and `tokio`. The disc player the apps draw lives in each app: the web app's is `web/src/player/disc/` in WittyMediaServer.
+Rust 1.96 or newer. The library is safe Rust (`unsafe` is forbidden) and reads images with positioned reads, never loading one whole. `witty-isofs`, `witty-disc-fs` and `witty-disc-session` depend on `serde`, `serde_json` and `thiserror` only; `witty-disc-routes` adds the WittyModule SDK and `tokio`. The disc player the apps draw lives in each app: the web app's is `web/src/player/disc/` in WittyMediaServer.
 
 ## Platforms
 

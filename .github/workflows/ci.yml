@@ -27,7 +27,7 @@ jobs:
           persist-credentials: false
       - name: Rust toolchain
         shell: bash
-        run: rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy --no-self-update && rustup default 1.95
+        run: rustup toolchain install 1.96 --profile minimal --component rustfmt,clippy --no-self-update && rustup default 1.96
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
