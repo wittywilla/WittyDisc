@@ -15,7 +15,8 @@
 //! system.
 
 use super::{
-    nrg::nrg_disc_image,
+    nrg::{NrgBuilder, ce, cues, cuex, dao, dt},
+    tocfile::fmt_make_packs,
     util::{open_arc, read_all, tone, write},
 };
 use crate::{Disc, SECTOR_BYTES, Stream, Toc};
@@ -71,6 +72,12 @@ fn run(cmd: &mut Command) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
+/// Names the image by its file name, run in its folder: libcdio finds a TOC file's data files from
+/// the folder it runs in.
+fn in_folder<'a>(cmd: &'a mut Command, image: &Path) -> &'a mut Command {
+    cmd.arg(image.file_name().unwrap()).current_dir(image.parent().unwrap())
+}
+
 /// What libcdio reads from an image.
 #[derive(Debug, Default)]
 struct Listed {
@@ -83,7 +90,7 @@ struct Listed {
 
 fn libcdio(image: &Path) -> Listed {
     let mut l = Listed::default();
-    for line in run(Command::new(xcheck()).arg("toc").arg(image)).lines() {
+    for line in run(in_folder(Command::new(xcheck()).arg("toc"), image)).lines() {
         let w: Vec<&str> = line.splitn(4, ' ').collect();
         match w[0] {
             "track" => {
@@ -152,9 +159,7 @@ fn same_rip(image: &Path, d: &Arc<Disc>) {
     let dir = tempfile::tempdir().unwrap();
     for t in d.audio_tracks() {
         let out = dir.path().join(format!("{}.raw", t.number));
-        let said = run(Command::new(xcheck())
-            .arg("rip")
-            .arg(image)
+        let said = run(in_folder(Command::new(xcheck()).arg("rip"), image)
             .arg(t.number.to_string())
             .arg(&out));
         let f: Vec<i64> = said.split_whitespace().skip(1).map(|v| v.parse().unwrap()).collect();
@@ -183,7 +188,13 @@ fn same_ids(toc: &Toc) {
     let said = run(&mut cmd);
     let mut lines = said.lines();
     assert_eq!(lines.next(), Some(format!("musicbrainz {}", toc.music_brainz_id()).as_str()), "{toc:?}");
-    assert_eq!(lines.next(), Some(format!("freedb {}", toc.cddb_id()).as_str()), "{toc:?}");
+    // libdiscid's freedb id sums tracks from 1. A table of contents whose first audio track is
+    // above 1 doesn't carry the data track before it, so only a disc whose audio starts at 1 is
+    // compared; the MusicBrainz id and the lookup string are compared for every one.
+    let freedb = lines.next();
+    if toc.first == 1 {
+        assert_eq!(freedb, Some(format!("freedb {}", toc.cddb_id()).as_str()), "{toc:?}");
+    }
     assert_eq!(
         lines.next(),
         Some(format!("toc {}", toc.lookup_string().replace('+', " ")).as_str()),
@@ -255,12 +266,46 @@ fn a_cdrdao_toc_reads_and_rips_as_libcdio_reads_it() {
     same_ids(&d.toc());
 }
 
+/// A Nero disc-at-once image as Nero writes one: track 1's two-second pregap stored before it,
+/// track 2 with a one-second pregap, an index 0 and an index 1 for each track, and CD-TEXT.
+fn nero_image(pcm: &[u8], v1: bool) -> Vec<u8> {
+    const SB: i64 = SECTOR_BYTES;
+    let lead = 150 * SB;
+    let mut n = NrgBuilder::new([vec![0u8; lead as usize], pcm.to_vec()].concat());
+    n.v1 = v1;
+    let entries = [
+        ce(0x01, 0x00, 0, -150),
+        ce(0x01, 0x01, 0, -150),
+        ce(0x01, 0x01, 1, 0),
+        ce(0x01, 0x02, 0, 300),
+        ce(0x01, 0x02, 1, 375),
+        ce(0x01, 0xaa, 1, 800),
+    ];
+    let tracks = [
+        dt("", 2352, 7, 0, lead, lead + 300 * SB),
+        dt("", 2352, 7, lead + 300 * SB, lead + 375 * SB, lead + 800 * SB),
+    ];
+    if v1 {
+        n.chunk("CUES", &cues(&entries)).chunk("DAOI", &dao(false, "", 1, 2, &tracks));
+    } else {
+        n.chunk("CUEX", &cuex(&entries)).chunk("DAOX", &dao(true, "", 1, 2, &tracks));
+    }
+    let packs = [
+        fmt_make_packs(0x80, &["Disc Title", "First", "Second"]),
+        fmt_make_packs(0x81, &["Disc Performer", "One Performer", "Two Performer"]),
+    ]
+    .concat();
+    n.chunk("CDTX", &packs).chunk("SINF", &[0, 0, 0, 2]).chunk("MTYP", &[0, 0, 0, 1]);
+    n.bytes()
+}
+
 #[test]
 fn an_nrg_reads_and_rips_as_libcdio_reads_it() {
     for v1 in [false, true] {
         let dir = tempfile::tempdir().unwrap();
-        let nrg = write(dir.path(), "disc.nrg", &nrg_disc_image(&tone(0, 800, 440.0), v1));
+        let nrg = write(dir.path(), "disc.nrg", &nero_image(&tone(0, 800, 440.0), v1));
         let d = same_toc(&nrg);
+        assert_eq!(d.tracks.len(), 2);
         same_rip(&nrg, &d);
         same_ids(&d.toc());
     }
