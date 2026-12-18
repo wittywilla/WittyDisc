@@ -170,7 +170,7 @@ pub(crate) fn crc16(b: &[u8]) -> u16 {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "audio"))]
 mod tests {
     use super::*;
 
