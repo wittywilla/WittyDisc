@@ -95,7 +95,7 @@
       "examples": [
         {
           "request": {
-            "item": "item-404"
+            "item": "404"
           },
           "problem": {
             "status": 404
@@ -103,7 +103,7 @@
         },
         {
           "request": {
-            "item": "item-404",
+            "item": "404",
             "ttn": 1
           },
           "problem": {
@@ -164,7 +164,7 @@
       "examples": [
         {
           "request": {
-            "item": "item-404",
+            "item": "404",
             "ttn": 0,
             "chapter": 2
           },

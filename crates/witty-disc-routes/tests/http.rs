@@ -3,7 +3,7 @@
 
 //! The routes over HTTP, through the SDK's own in-process host: the test binary is also the module (`child`), and
 //! the tests call it as an app would, as a person, and see the status, headers and refusals an app sees. The disc
-//! is the host's disc folder `item-7`; its engine is a fake that answers the same for every disc.
+//! is the host's disc folder `7`; its engine is a fake that answers the same for every disc.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -234,15 +234,15 @@ fn merged(mut a: Value, b: Value) -> Value {
     a
 }
 
-/// The module answered for `item-7` in scanDescribe, so it may set that disc's play route.
+/// The module answered for `7` in scanDescribe, so it may set that disc's play route.
 fn start() -> (tempfile::TempDir, WittyHost) {
     start_with(|o| o)
 }
 
-/// A copy-protected disc, `item-50`: a disc folder with an AACS key file.
+/// A copy-protected disc, `50`: a disc folder with an AACS key file.
 fn protected(o: Options) -> Options {
     o.item_files(
-        "item-50",
+        "50",
         "discs",
         "disc",
         "Protected disc",
@@ -307,7 +307,7 @@ fn start_with(more: impl FnOnce(Options) -> Options) -> (tempfile::TempDir, Witt
             .into(),
     )]);
     let o = more(
-        Options::new(dir.path(), c.manifest.unwrap(), c.routes, commands).described(&["item-7"]),
+        Options::new(dir.path(), c.manifest.unwrap(), c.routes, commands).described(&["7"]),
     );
     (dir, WittyHost::start(o).unwrap())
 }
@@ -392,13 +392,13 @@ async fn get(h: &WittyHost, who: &Person, path: &str) -> Seen {
     call(h, Some(who), "GET", path, None).await
 }
 
-/// Opens `item-7` for `who`; the session id.
+/// Opens `7` for `who`; the session id.
 async fn open(h: &WittyHost, who: &Person) -> String {
     let a = call(
         h,
         Some(who),
         "POST",
-        "/discs/item-7/sessions",
+        "/discs/7/sessions",
         Some(json!({})),
     )
     .await;
@@ -423,7 +423,7 @@ async fn open_answers_the_session_the_presentation_and_the_disc() {
         &h,
         Some(&sam()),
         "POST",
-        "/discs/item-7/sessions",
+        "/discs/7/sessions",
         Some(json!({})),
     )
     .await;
@@ -443,12 +443,12 @@ async fn open_answers_the_session_the_presentation_and_the_disc() {
 async fn open_refuses_an_item_that_is_not_a_disc_or_does_not_exist() {
     let (_d, h) = start();
     let who = sam();
-    // item-1 is a film: not one of this module's kinds.
+    // 1 is a film: not one of this module's kinds.
     let film = call(
         &h,
         Some(&who),
         "POST",
-        "/discs/item-1/sessions",
+        "/discs/1/sessions",
         Some(json!({})),
     )
     .await;
@@ -457,7 +457,7 @@ async fn open_refuses_an_item_that_is_not_a_disc_or_does_not_exist() {
         &h,
         Some(&who),
         "POST",
-        "/discs/item-404/sessions",
+        "/discs/404/sessions",
         Some(json!({})),
     )
     .await;
@@ -468,7 +468,7 @@ async fn open_refuses_an_item_that_is_not_a_disc_or_does_not_exist() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_with_no_person_is_refused() {
     let (_d, h) = start();
-    let a = call(&h, None, "POST", "/discs/item-7/sessions", Some(json!({}))).await;
+    let a = call(&h, None, "POST", "/discs/7/sessions", Some(json!({}))).await;
     assert!(a.status == 401 || a.status == 403, "{}", a.status);
     h.stop().await;
 }
@@ -666,7 +666,7 @@ async fn a_disc_without_java_polls_gone_and_has_no_frame() {
 async fn a_chapter_picture_is_a_cached_jpeg_and_bad_asks_are_404() {
     let (_d, h) = start();
     let who = sam();
-    let a = get(&h, &who, "/discs/item-7/thumb/1/2.jpg").await;
+    let a = get(&h, &who, "/discs/7/thumb/1/2.jpg").await;
     assert_eq!(a.status, 200);
     assert_eq!(
         (a.kind.as_deref(), a.cache.as_deref()),
@@ -674,12 +674,12 @@ async fn a_chapter_picture_is_a_cached_jpeg_and_bad_asks_are_404() {
     );
     assert_eq!(a.body, JPG);
     for bad in [
-        "/discs/item-7/thumb/0/1.jpg",   // a bad title
-        "/discs/item-7/thumb/1/0.jpg",   // a bad chapter
-        "/discs/item-7/thumb/1/9.jpg",   // a chapter the title hasn't
-        "/discs/item-7/thumb/x/1.jpg",   // not a number
-        "/discs/item-1/thumb/1/1.jpg",   // a film, not a disc
-        "/discs/item-404/thumb/1/1.jpg", // no such item
+        "/discs/7/thumb/0/1.jpg",   // a bad title
+        "/discs/7/thumb/1/0.jpg",   // a bad chapter
+        "/discs/7/thumb/1/9.jpg",   // a chapter the title hasn't
+        "/discs/7/thumb/x/1.jpg",   // not a number
+        "/discs/1/thumb/1/1.jpg",   // a film, not a disc
+        "/discs/404/thumb/1/1.jpg", // no such item
     ] {
         assert_eq!(get(&h, &who, bad).await.status, 404, "{bad}");
     }
@@ -712,7 +712,7 @@ fn options(form: &Value, field: &str) -> Vec<String> {
 async fn the_settings_dialog_answers_its_fields_and_defaults_for_everyone() {
     let (_d, h) = start();
     for (who, editable) in [(sam(), false), (admin(), true)] {
-        let a = get(&h, &who, "/views/disc-settings/item-7").await;
+        let a = get(&h, &who, "/views/disc-settings/7").await;
         assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
         let v = a.json();
         assert_eq!(v["title"], "Disc settings");
@@ -734,23 +734,23 @@ async fn the_settings_dialog_answers_its_fields_and_defaults_for_everyone() {
 async fn a_saved_setting_shows_again_and_feeds_the_play_query() {
     let (_d, h) = start();
     let want = json!({"content": "tv", "playMode": "menu", "insertFx": "off"});
-    let a = put(&h, &admin(), "/views/disc-settings/item-7", want.clone()).await;
+    let a = put(&h, &admin(), "/views/disc-settings/7", want.clone()).await;
     assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
     assert_eq!(a.json(), want);
     // Everyone sees it when they open the dialog again.
-    let v = get(&h, &sam(), "/views/disc-settings/item-7").await.json();
+    let v = get(&h, &sam(), "/views/disc-settings/7").await.json();
     assert_eq!(v["values"], want);
-    let q = get(&h, &sam(), "/test/play-query/item-7").await;
+    let q = get(&h, &sam(), "/test/play-query/7").await;
     assert_eq!(String::from_utf8_lossy(&q.body), "mode=menu&fx=off");
     // Back to the defaults: no query.
     let off = json!({"content": "", "playMode": "", "insertFx": ""});
     assert_eq!(
-        put(&h, &admin(), "/views/disc-settings/item-7", off)
+        put(&h, &admin(), "/views/disc-settings/7", off)
             .await
             .status,
         200
     );
-    let q = get(&h, &sam(), "/test/play-query/item-7").await;
+    let q = get(&h, &sam(), "/test/play-query/7").await;
     assert_eq!(q.body, b"");
     h.stop().await;
 }
@@ -760,31 +760,31 @@ async fn saving_a_discs_settings_sets_its_play_route_again() {
     let (_d, h) = start();
     let route = || async {
         h.client(None)
-            .get_item("item-7", &witty::host::GetItemParams::default())
+            .get_item("7", &witty::host::GetItemParams::default())
             .await
             .unwrap()
             .play_route
     };
     let menu = json!({"content": "", "playMode": "menu", "insertFx": "off"});
     assert_eq!(
-        put(&h, &admin(), "/views/disc-settings/item-7", menu)
+        put(&h, &admin(), "/views/disc-settings/7", menu)
             .await
             .status,
         200
     );
     assert_eq!(
         route().await.as_deref(),
-        Some("/play/disc/test/item-7?mode=menu&fx=off")
+        Some("/play/disc/test/7?mode=menu&fx=off")
     );
     // Back to the defaults: the plain route.
     let off = json!({"content": "", "playMode": "", "insertFx": ""});
     assert_eq!(
-        put(&h, &admin(), "/views/disc-settings/item-7", off)
+        put(&h, &admin(), "/views/disc-settings/7", off)
             .await
             .status,
         200
     );
-    assert_eq!(route().await.as_deref(), Some("/play/disc/test/item-7"));
+    assert_eq!(route().await.as_deref(), Some("/play/disc/test/7"));
     h.stop().await;
 }
 
@@ -797,13 +797,13 @@ async fn a_setting_that_is_not_a_choice_is_refused_and_keeps_what_was_there() {
         json!({"content": "game"}),
     ] {
         assert_eq!(
-            put(&h, &admin(), "/views/disc-settings/item-7", bad)
+            put(&h, &admin(), "/views/disc-settings/7", bad)
                 .await
                 .status,
             422
         );
     }
-    let v = get(&h, &admin(), "/views/disc-settings/item-7")
+    let v = get(&h, &admin(), "/views/disc-settings/7")
         .await
         .json();
     assert_eq!(
@@ -816,7 +816,7 @@ async fn a_setting_that_is_not_a_choice_is_refused_and_keeps_what_was_there() {
 #[tokio::test]
 async fn the_names_dialog_lists_the_film_its_scenes_and_the_bonus_titles() {
     let (_d, h) = start();
-    let v = get(&h, &sam(), "/views/disc-names/item-7").await.json();
+    let v = get(&h, &sam(), "/views/disc-names/7").await.json();
     assert_eq!(v["title"], "Name titles and scenes");
     assert_eq!(v["editable"], false);
     assert_eq!(v["film"]["ttn"], 1);
@@ -833,9 +833,9 @@ async fn the_names_dialog_lists_the_film_its_scenes_and_the_bonus_titles() {
 async fn saved_names_show_again_and_feed_the_chapter_names_of_an_answer() {
     let (_d, h) = start();
     let names = json!({"titles": {"1": "  The Film "}, "chapters": {"1": {"1": "Opening", "3": "Finale", "2": "  "}}});
-    let a = put(&h, &admin(), "/views/disc-names/item-7", names).await;
+    let a = put(&h, &admin(), "/views/disc-names/7", names).await;
     assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
-    let v = get(&h, &sam(), "/views/disc-names/item-7").await.json();
+    let v = get(&h, &sam(), "/views/disc-names/7").await.json();
     assert_eq!(v["film"]["name"], "The Film");
     let scenes = v["film"]["scenes"].as_array().unwrap();
     assert_eq!(
@@ -852,7 +852,7 @@ async fn saved_names_show_again_and_feed_the_chapter_names_of_an_answer() {
         &h,
         Some(&sam()),
         "POST",
-        "/discs/item-7/sessions",
+        "/discs/7/sessions",
         Some(start),
     )
     .await;
@@ -863,7 +863,7 @@ async fn saved_names_show_again_and_feed_the_chapter_names_of_an_answer() {
         &h,
         Some(&sam()),
         "POST",
-        "/discs/item-7/sessions",
+        "/discs/7/sessions",
         Some(json!({})),
     )
     .await;
@@ -880,7 +880,7 @@ async fn names_a_disc_cannot_have_are_refused() {
         json!({"titles": {"1": "x".repeat(201)}}),
     ] {
         assert_eq!(
-            put(&h, &admin(), "/views/disc-names/item-7", bad)
+            put(&h, &admin(), "/views/disc-names/7", bad)
                 .await
                 .status,
             422
@@ -893,8 +893,8 @@ async fn names_a_disc_cannot_have_are_refused() {
 async fn only_an_administrator_saves_either_dialog() {
     let (_d, h) = start();
     let bodies = [
-        ("/views/disc-settings/item-7", json!({"insertFx": "on"})),
-        ("/views/disc-names/item-7", json!({"titles": {"1": "Mine"}})),
+        ("/views/disc-settings/7", json!({"insertFx": "on"})),
+        ("/views/disc-names/7", json!({"titles": {"1": "Mine"}})),
     ];
     for (path, body) in &bodies {
         assert_eq!(
@@ -909,11 +909,11 @@ async fn only_an_administrator_saves_either_dialog() {
         );
     }
     // Nothing was kept.
-    let v = get(&h, &admin(), "/views/disc-settings/item-7")
+    let v = get(&h, &admin(), "/views/disc-settings/7")
         .await
         .json();
     assert_eq!(v["values"]["insertFx"], "");
-    let v = get(&h, &admin(), "/views/disc-names/item-7").await.json();
+    let v = get(&h, &admin(), "/views/disc-names/7").await.json();
     assert_eq!(v["film"]["name"], "");
     h.stop().await;
 }
@@ -922,10 +922,10 @@ async fn only_an_administrator_saves_either_dialog() {
 async fn an_item_that_is_not_a_disc_has_no_dialogs() {
     let (_d, h) = start();
     for path in [
-        "/views/disc-settings/item-1", // a film
-        "/views/disc-settings/item-404",
-        "/views/disc-names/item-1",
-        "/views/disc-names/item-404",
+        "/views/disc-settings/1", // a film
+        "/views/disc-settings/404",
+        "/views/disc-names/1",
+        "/views/disc-names/404",
     ] {
         assert_eq!(get(&h, &admin(), path).await.status, 404, "{path}");
         assert_eq!(
@@ -945,13 +945,13 @@ async fn a_copy_protected_disc_is_refused_and_gets_no_chapter_picture() {
         &h,
         Some(&who),
         "POST",
-        "/discs/item-50/sessions",
+        "/discs/50/sessions",
         Some(json!({})),
     )
     .await;
     assert_eq!(a.status, 403, "{:?}", String::from_utf8_lossy(&a.body));
     assert_eq!(a.json()["code"], "DISC403");
-    let a = get(&h, &who, "/discs/item-50/thumb/1/1.jpg").await;
+    let a = get(&h, &who, "/discs/50/thumb/1/1.jpg").await;
     assert_eq!(a.status, 404);
     // The unprotected disc beside it still opens.
     assert!(!open(&h, &who).await.is_empty());
@@ -964,7 +964,7 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
     let uses = ["features.use".to_owned()];
     let c = h.client_with(Some(&sam()), &uses);
     let t = c
-        .call_feature("disc.playback", "titles", &json!({"item": "item-7"}))
+        .call_feature("disc.playback", "titles", &json!({"item": "7"}))
         .await
         .unwrap();
     assert_eq!(t["titles"][0]["n"], 1);
@@ -977,7 +977,7 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
     // Asked with a title, it carries its scenes: each chapter's start, and an administrator's name for it.
     let names = json!({"titles": {}, "chapters": {"1": {"2": "The harbour"}}});
     assert_eq!(
-        put(&h, &admin(), "/views/disc-names/item-7", names)
+        put(&h, &admin(), "/views/disc-names/7", names)
             .await
             .status,
         200
@@ -986,7 +986,7 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
         .call_feature(
             "disc.playback",
             "titles",
-            &json!({"item": "item-7", "ttn": 0}),
+            &json!({"item": "7", "ttn": 0}),
         )
         .await
         .unwrap();
@@ -998,7 +998,7 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
         .call_feature(
             "disc.playback",
             "titles",
-            &json!({"item": "item-7", "ttn": 9}),
+            &json!({"item": "7", "ttn": 9}),
         )
         .await
         .unwrap_err();
@@ -1008,7 +1008,7 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
         .call_feature(
             "disc.playback",
             "stream",
-            &json!({"item": "item-7", "ttn": 0, "chapter": 2}),
+            &json!({"item": "7", "ttn": 0, "chapter": 2}),
         )
         .await
         .unwrap();
@@ -1020,20 +1020,20 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
         .call_feature(
             "disc.playback",
             "stream",
-            &json!({"item": "item-7", "ttn": 9}),
+            &json!({"item": "7", "ttn": 9}),
         )
         .await
         .unwrap_err();
     assert_eq!(e.status, 404);
     let e = c
-        .call_feature("disc.playback", "titles", &json!({"item": "item-1"}))
+        .call_feature("disc.playback", "titles", &json!({"item": "1"}))
         .await
         .unwrap_err();
     assert_eq!(e.status, 400);
     let (_d2, h2) = start_with(protected);
     let e = h2
         .client_with(Some(&sam()), &uses)
-        .call_feature("disc.playback", "titles", &json!({"item": "item-50"}))
+        .call_feature("disc.playback", "titles", &json!({"item": "50"}))
         .await
         .unwrap_err();
     assert_eq!(e.status, 403);

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { applyTheme, cssName, itemOf, namesBody, problemText, settingsBody } from '../shared/dialog.js'
 
 test('the item comes from params.item', () => {
-  assert.equal(itemOf({ item: 'item-7' }), 'item-7')
+  assert.equal(itemOf({ item: '7' }), '7')
   assert.equal(itemOf({ item: 12 }), '12')
   assert.equal(itemOf({}), '')
   assert.equal(itemOf(undefined), '')
