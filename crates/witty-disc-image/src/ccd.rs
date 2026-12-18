@@ -12,10 +12,15 @@
 //! A scrambled data track makes no difference here, as data is never read, and nothing is ever
 //! unscrambled. The `.sub` file isn't needed for anything played.
 
-#![allow(clippy::manual_range_contains, clippy::collapsible_match, clippy::too_many_arguments)]
+#![allow(
+    clippy::manual_range_contains,
+    clippy::collapsible_match,
+    clippy::too_many_arguments
+)]
 
 use crate::{
-    Disc, Extent, FRAMES_PER_SECOND, Index, LEAD_IN, MAX_DISC_SECTORS, MAX_INDEXES, MAX_SECTORS, MAX_TRACKS, Result, SECTOR_BYTES, SESSION_GAP, Track,
+    Disc, Extent, FRAMES_PER_SECOND, Index, LEAD_IN, MAX_DISC_SECTORS, MAX_INDEXES, MAX_SECTORS,
+    MAX_TRACKS, Result, SECTOR_BYTES, SESSION_GAP, Track,
     cdtext::{crc_ccitt, printable, sheet_text},
     cue::read_sheet,
     error::{Error, ErrorKind},
@@ -93,7 +98,14 @@ pub(crate) fn ccd_number(s: &str) -> (i64, bool) {
     };
     match i64::from_str_radix(digits, radix) {
         Ok(v) if v >= i64::from(i32::MIN) && v <= i64::from(i32::MAX) => (v, true),
-        Ok(v) => (if v < 0 { i64::from(i32::MIN) } else { i64::from(i32::MAX) }, false),
+        Ok(v) => (
+            if v < 0 {
+                i64::from(i32::MIN)
+            } else {
+                i64::from(i32::MAX)
+            },
+            false,
+        ),
         Err(e) => match e.kind() {
             IntErrorKind::PosOverflow => (i64::from(i32::MAX), false),
             IntErrorKind::NegOverflow => (i64::from(i32::MIN), false),
@@ -125,10 +137,19 @@ pub(crate) fn ccd_pack(s: &str) -> Option<Vec<u8>> {
 }
 
 /// Takes a section entry's lines that are complete into the table of contents.
-fn commit(d: &mut Disc, entry: &mut Option<CcdEntry>, points: &mut [Option<CcdPoint>], leadouts: &mut HashMap<i64, i64>) {
+fn commit(
+    d: &mut Disc,
+    entry: &mut Option<CcdEntry>,
+    points: &mut [Option<CcdPoint>],
+    leadouts: &mut HashMap<i64, i64>,
+) {
     let Some(mut e) = entry.take() else { return };
     if e.bad || !e.has_point {
-        d.warn("bad-tracks", "An entry in this CloneCD image's table of contents made no sense and was left out.".into());
+        d.warn(
+            "bad-tracks",
+            "An entry in this CloneCD image's table of contents made no sense and was left out."
+                .into(),
+        );
         return;
     }
     if e.adr != 0 && e.adr != 1 {
@@ -148,7 +169,11 @@ fn commit(d: &mut Disc, entry: &mut Option<CcdEntry>, points: &mut [Option<CcdPo
         }
         let slot = &mut points[e.point as usize];
         if slot.is_none() {
-            *slot = Some(CcdPoint { session: e.session, control: e.control, lba });
+            *slot = Some(CcdPoint {
+                session: e.session,
+                control: e.control,
+                lba,
+            });
         }
     } else if e.point == 0xa2 && !leadouts.contains_key(&e.session) && ok {
         leadouts.insert(e.session, lba);
@@ -162,7 +187,14 @@ impl Disc {
         self.format = "ccd".into();
         let slots = MAX_TRACKS as usize + 1;
         let mut points: Vec<Option<CcdPoint>> = vec![None; slots];
-        let mut info: Vec<CcdTrack> = vec![CcdTrack { mode: -1, index0: -1, indexes: Vec::new() }; slots];
+        let mut info: Vec<CcdTrack> = vec![
+            CcdTrack {
+                mode: -1,
+                index0: -1,
+                indexes: Vec::new()
+            };
+            slots
+        ];
         let mut leadouts: HashMap<i64, i64> = HashMap::new();
         let mut packs: Vec<u8> = Vec::new();
         let mut bad_text = false;
@@ -180,7 +212,10 @@ impl Disc {
             }
             if line.starts_with('[') {
                 commit(self, &mut entry, &mut points, &mut leadouts);
-                let name = line.trim_matches(|c| c == '[' || c == ']').trim().to_lowercase();
+                let name = line
+                    .trim_matches(|c| c == '[' || c == ']')
+                    .trim()
+                    .to_lowercase();
                 section = name.clone();
                 section_num = 0;
                 let f: Vec<&str> = name.split_whitespace().collect();
@@ -190,11 +225,16 @@ impl Disc {
                     section_num = if ok { n } else { -1 };
                 }
                 if section == "entry" {
-                    entry = Some(CcdEntry { session: 1, ..CcdEntry::default() });
+                    entry = Some(CcdEntry {
+                        session: 1,
+                        ..CcdEntry::default()
+                    });
                 }
                 continue;
             }
-            let Some((key, value)) = line.split_once('=') else { continue };
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
             let key = key.trim().to_lowercase();
             let value = value.trim();
             match section.as_str() {
@@ -208,7 +248,9 @@ impl Disc {
                         continue;
                     }
                     match ccd_pack(value) {
-                        Some(p) if packs.len() < 256 * PACK_BYTES * 8 => packs.extend_from_slice(&p),
+                        Some(p) if packs.len() < 256 * PACK_BYTES * 8 => {
+                            packs.extend_from_slice(&p)
+                        }
                         _ => bad_text = true,
                     }
                 }
@@ -284,13 +326,19 @@ impl Disc {
         }
         commit(self, &mut entry, &mut points, &mut leadouts);
         if bad_text {
-            self.warn("cdtext-damaged", "Some of this CloneCD image's CD-TEXT is damaged, so a few names may be missing.".into());
+            self.warn(
+                "cdtext-damaged",
+                "Some of this CloneCD image's CD-TEXT is damaged, so a few names may be missing."
+                    .into(),
+            );
         }
 
         // The tracks, in the order they are on the disc.
         self.tracks = Vec::with_capacity(MAX_TRACKS as usize);
         for n in 1..=MAX_TRACKS {
-            let Some(p) = points[n as usize] else { continue };
+            let Some(p) = points[n as usize] else {
+                continue;
+            };
             let audio = p.control & 0x04 == 0;
             let mut mode = "AUDIO";
             if !audio {
@@ -314,7 +362,10 @@ impl Disc {
             });
         }
         if self.tracks.is_empty() {
-            return Err(Error::wrap(ErrorKind::NotCd, "this CloneCD file lists no tracks"));
+            return Err(Error::wrap(
+                ErrorKind::NotCd,
+                "this CloneCD file lists no tracks",
+            ));
         }
         self.tracks.sort_by_key(|t| t.start);
 
@@ -351,7 +402,8 @@ impl Disc {
                 };
                 break;
             }
-            let (next_pregap, next_session) = (self.tracks[i + 1].pregap, self.tracks[i + 1].session);
+            let (next_pregap, next_session) =
+                (self.tracks[i + 1].pregap, self.tracks[i + 1].session);
             let mut end = next_pregap;
             if next_session != session {
                 match leadout {
@@ -405,7 +457,10 @@ impl Disc {
             Some(p) if !p.as_os_str().is_empty() => p,
             _ => Path::new("."),
         };
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let base = match name.rfind('.') {
             Some(i) => &name[..i],
             None => &name,
@@ -417,8 +472,12 @@ impl Disc {
                 Err(_) => return Err(e),
             },
         };
-        let shown = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        self.file(&p).map_err(|e| e.context(format!("can't open {shown:?}")))
+        let shown = p
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.file(&p)
+            .map_err(|e| e.context(format!("can't open {shown:?}")))
     }
 }
 
@@ -441,24 +500,60 @@ mod tests {
     fn numbers_out_of_range_give_their_nearest_value() {
         assert_eq!(ccd_number("2147483648"), (i64::from(i32::MAX), false));
         assert_eq!(ccd_number("-2147483649"), (i64::from(i32::MIN), false));
-        assert_eq!(ccd_number("99999999999999999999999"), (i64::from(i32::MAX), false));
-        assert_eq!(ccd_number("-99999999999999999999999"), (i64::from(i32::MIN), false));
+        assert_eq!(
+            ccd_number("99999999999999999999999"),
+            (i64::from(i32::MAX), false)
+        );
+        assert_eq!(
+            ccd_number("-99999999999999999999999"),
+            (i64::from(i32::MIN), false)
+        );
         assert_eq!(ccd_number("0xffffffff"), (i64::from(i32::MAX), false));
     }
 
     #[test]
     fn entries_point_by_plba_or_by_minutes() {
-        let e = CcdEntry { has_plba: true, plba: 300, ..CcdEntry::default() };
+        let e = CcdEntry {
+            has_plba: true,
+            plba: 300,
+            ..CcdEntry::default()
+        };
         assert_eq!(e.lba(), (300, true));
-        let e = CcdEntry { has_plba: true, plba: -1, ..CcdEntry::default() };
+        let e = CcdEntry {
+            has_plba: true,
+            plba: -1,
+            ..CcdEntry::default()
+        };
         assert!(!e.lba().1);
-        let e = CcdEntry { has_plba: true, plba: MAX_DISC_SECTORS + 1, ..CcdEntry::default() };
+        let e = CcdEntry {
+            has_plba: true,
+            plba: MAX_DISC_SECTORS + 1,
+            ..CcdEntry::default()
+        };
         assert!(!e.lba().1);
-        let e = CcdEntry { has_msf: true, pmin: 0, psec: 4, pframe: 0, ..CcdEntry::default() };
+        let e = CcdEntry {
+            has_msf: true,
+            pmin: 0,
+            psec: 4,
+            pframe: 0,
+            ..CcdEntry::default()
+        };
         assert_eq!(e.lba(), (150, true));
-        let e = CcdEntry { has_msf: true, pmin: 0, psec: 1, pframe: 0, ..CcdEntry::default() };
+        let e = CcdEntry {
+            has_msf: true,
+            pmin: 0,
+            psec: 1,
+            pframe: 0,
+            ..CcdEntry::default()
+        };
         assert!(!e.lba().1, "before the lead-in");
-        let e = CcdEntry { has_msf: true, pmin: 500, psec: 500, pframe: 500, ..CcdEntry::default() };
+        let e = CcdEntry {
+            has_msf: true,
+            pmin: 500,
+            psec: 500,
+            pframe: 500,
+            ..CcdEntry::default()
+        };
         assert!(!e.lba().1);
         assert!(!CcdEntry::default().lba().1);
     }
@@ -468,7 +563,10 @@ mod tests {
         assert_eq!(ccd_pack("80 00"), None);
         let hex16 = "80 00 00 00 41 41 41 41 41 41 41 41 41 41 41 41";
         assert_eq!(ccd_pack(&format!("{hex16} 00")), None);
-        assert_eq!(ccd_pack(&format!("{hex16} 00 00")).map(|p| p.len()), Some(18));
+        assert_eq!(
+            ccd_pack(&format!("{hex16} 00 00")).map(|p| p.len()),
+            Some(18)
+        );
         assert_eq!(ccd_pack(&format!("{hex16} +0 00")), None);
         assert_eq!(ccd_pack(&format!("{hex16} zz 00")), None);
         assert_eq!(ccd_pack(&format!("{hex16} 100 00")), None);

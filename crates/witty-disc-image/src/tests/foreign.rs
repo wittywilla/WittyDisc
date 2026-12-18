@@ -52,7 +52,10 @@ impl Fs for ForeignFs {
 }
 
 fn foreign(answer: Option<Answer>) -> Arc<ForeignFs> {
-    Arc::new(ForeignFs { answer, asked: Mutex::new(None) })
+    Arc::new(ForeignFs {
+        answer,
+        asked: Mutex::new(None),
+    })
 }
 
 #[test]
@@ -61,23 +64,42 @@ fn sheet_over_a_foreign_file() {
     let sheet = dir.path().join("album.cue");
     let audio = dir.path().join("album.ape");
     std::fs::write(&audio, b"MAC not really").unwrap();
-    std::fs::write(&sheet, b"FILE \"album.ape\" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n").unwrap();
+    std::fs::write(
+        &sheet,
+        b"FILE \"album.ape\" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n",
+    )
+    .unwrap();
 
     let none = foreign(None);
-    assert!(!sheet_files(none.as_ref(), &sheet).1, "with nothing to read it, the sheet isn't an image");
+    assert!(
+        !sheet_files(none.as_ref(), &sheet).1,
+        "with nothing to read it, the sheet isn't an image"
+    );
     let err = Disc::open(none, &sheet).unwrap_err();
-    assert!(err.is(ErrorKind::Unsupported), "with nothing to read it: {err}");
+    assert!(
+        err.is(ErrorKind::Unsupported),
+        "with nothing to read it: {err}"
+    );
 
     let failing = foreign(Some(Box::new(|_| Err("can't".into()))));
     let (files, image) = sheet_files(failing.as_ref(), &sheet);
-    assert!(image && files == [audio.clone()], "with a reader it is one: {files:?} {image}");
+    assert!(
+        image && files == [audio.clone()],
+        "with a reader it is one: {files:?} {image}"
+    );
     let err = Disc::open(failing.clone(), &sheet).unwrap_err();
     let asked = failing.asked.lock().unwrap().clone();
-    assert!(err.is(ErrorKind::Unsupported) && asked.as_ref() == Some(&audio), "a reader that fails: {err}, asked {asked:?}");
+    assert!(
+        err.is(ErrorKind::Unsupported) && asked.as_ref() == Some(&audio),
+        "a reader that fails: {err}, asked {asked:?}"
+    );
 
     // Only FLAC comes back: nothing else is trusted to be CD audio.
     let same = audio.clone();
     let not_flac = foreign(Some(Box::new(move |_| Ok(same.clone()))));
     let err = Disc::open(not_flac, &sheet).unwrap_err();
-    assert!(err.is(ErrorKind::Unsupported), "an answer that isn't FLAC: {err}");
+    assert!(
+        err.is(ErrorKind::Unsupported),
+        "an answer that isn't FLAC: {err}"
+    );
 }

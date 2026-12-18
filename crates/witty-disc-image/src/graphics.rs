@@ -29,9 +29,16 @@ impl Subcode {
         let mut pack = [0u8; SECTOR_PACKETS];
         let mut at = 0i64;
         while at < self.stride.saturating_mul(64) && at < self.size {
-            let Ok(off) = u64::try_from(self.offset + at) else { return false };
-            let Ok(n) = self.src.read_at(&mut pack, off) else { return false };
-            if pack[..n.min(SECTOR_PACKETS)].chunks_exact(GRAPHICS_PACKET).any(|p| p[0] & 0x3f == GRAPHICS_COMMAND) {
+            let Ok(off) = u64::try_from(self.offset + at) else {
+                return false;
+            };
+            let Ok(n) = self.src.read_at(&mut pack, off) else {
+                return false;
+            };
+            if pack[..n.min(SECTOR_PACKETS)]
+                .chunks_exact(GRAPHICS_PACKET)
+                .any(|p| p[0] & 0x3f == GRAPHICS_COMMAND)
+            {
                 return true;
             }
             if self.stride <= 0 {
@@ -46,14 +53,23 @@ impl Subcode {
 impl Disc {
     /// CD+G for a sheet-based image: a .cdg beside it, or 2448-byte sectors in the cue's files.
     pub(crate) fn find_graphics(&mut self, sheet: &Path, files: &[CueFile]) {
-        if let Some(p) = first_existing(self.fs.as_ref(), &[with_ext(sheet, ".cdg"), with_ext(sheet, ".CDG")]) {
+        if let Some(p) = first_existing(
+            self.fs.as_ref(),
+            &[with_ext(sheet, ".cdg"), with_ext(sheet, ".CDG")],
+        ) {
             self.use_cdg_file(&p);
             return;
         }
         for cf in files {
             let Some(af) = &cf.audio else { continue };
             if cf.segs.iter().any(|s| s.stride == 2448) {
-                let sub = Subcode { src: af.src.clone(), offset: af.offset + SECTOR_BYTES, stride: 2448, first: cf.base, size: af.size };
+                let sub = Subcode {
+                    src: af.src.clone(),
+                    offset: af.offset + SECTOR_BYTES,
+                    stride: 2448,
+                    first: cf.base,
+                    size: af.size,
+                };
                 self.has_graphics = sub.looks_like_graphics();
                 self.sub = self.has_graphics.then_some(sub);
                 return;
@@ -64,11 +80,19 @@ impl Disc {
     /// Attaches a .cdg file. Its first packet goes with track 1's index 1, which finish has yet to
     /// settle, so the first sector is filled in on use.
     fn use_cdg_file(&mut self, path: &Path) {
-        let Ok((src, size)) = self.file(path) else { return };
+        let Ok((src, size)) = self.file(path) else {
+            return;
+        };
         if size < GRAPHICS_PACKET as i64 {
             return;
         }
-        let sub = Subcode { src, offset: 0, stride: SECTOR_PACKETS as i64, first: -1, size };
+        let sub = Subcode {
+            src,
+            offset: 0,
+            stride: SECTOR_PACKETS as i64,
+            first: -1,
+            size,
+        };
         self.has_graphics = sub.looks_like_graphics();
         self.sub = self.has_graphics.then_some(sub);
     }

@@ -8,7 +8,8 @@
 //! stays cheap because this reads at most a few megabytes of a disc.
 
 use crate::{
-    Disc, Error, ErrorKind, Extent, FRAMES_PER_SECOND, MAX_DISC_SECTORS, MAX_SECTORS, Result, SECTOR_BYTES, Track,
+    Disc, Error, ErrorKind, Extent, FRAMES_PER_SECOND, MAX_DISC_SECTORS, MAX_SECTORS, Result,
+    SECTOR_BYTES, Track,
     disc::{base_name, ext_of_str, quote},
     fs::ReadAt,
     source::read_full,
@@ -29,7 +30,11 @@ struct Look {
 impl Disc {
     /// Looks at samples spread over the disc.
     pub(crate) fn inspect_audio(&mut self) {
-        let audio: Vec<(i64, i64)> = self.audio_tracks().iter().map(|t| (t.start, t.end)).collect();
+        let audio: Vec<(i64, i64)> = self
+            .audio_tracks()
+            .iter()
+            .map(|t| (t.start, t.end))
+            .collect();
         let mut buf = vec![0u8; (INSPECT_SECTORS * SECTOR_BYTES) as usize];
         let mut looks: Vec<Look> = Vec::new();
         let total: i64 = audio.iter().map(|(s, e)| e - s).sum();
@@ -105,12 +110,19 @@ impl Disc {
     /// Reads sectors as they are stored, for judging the byte order.
     fn read_raw_window(&self, mut lba: i64, mut p: &mut [u8]) -> io::Result<()> {
         while !p.is_empty() {
-            let Some((e, src)) = self.extent_at(lba).and_then(|e| e.src.as_ref().map(|s| (e, s))) else {
+            let Some((e, src)) = self
+                .extent_at(lba)
+                .and_then(|e| e.src.as_ref().map(|s| (e, s)))
+            else {
                 p.fill(0);
                 return Ok(());
             };
             let n = p.len().min(SECTOR_BYTES as usize);
-            read_full(src.as_ref(), &mut p[..n], e.offset + (lba - e.lba) * e.stride)?;
+            read_full(
+                src.as_ref(),
+                &mut p[..n],
+                e.offset + (lba - e.lba) * e.stride,
+            )?;
             p = &mut p[n..];
             lba += 1;
         }
@@ -132,7 +144,9 @@ impl Disc {
     /// Checks whether track 1's pregap holds real audio. Pregaps often hold a few stray bits of
     /// dither, so it takes a real level to count.
     fn find_hidden_track(&mut self) {
-        let Some(first) = self.audio_tracks().first().map(|t| (t.pregap, t.start)) else { return };
+        let Some(first) = self.audio_tracks().first().map(|t| (t.pregap, t.start)) else {
+            return;
+        };
         let (pregap, start) = first;
         if start - pregap < FRAMES_PER_SECOND {
             return;
@@ -145,7 +159,10 @@ impl Disc {
             if n <= 0 || self.read_audio(lba, 0, &mut buf[..n as usize]).is_err() {
                 continue;
             }
-            if buf[..n as usize].chunks_exact(2).any(|c| !(-256..=256).contains(&i16::from_le_bytes([c[0], c[1]]))) {
+            if buf[..n as usize]
+                .chunks_exact(2)
+                .any(|c| !(-256..=256).contains(&i16::from_le_bytes([c[0], c[1]])))
+            {
                 self.hidden_track = true;
                 return;
             }
@@ -156,7 +173,9 @@ impl Disc {
     /// or raw CD data sectors) are one data track; otherwise it must sound like CD audio, and is one
     /// long audio track, as nothing says where any others start.
     pub(crate) fn read_bare(&mut self, path: &Path) -> Result<()> {
-        let (src, size) = self.file(path).map_err(|e| e.context(format!("can't read {}", quote(&base_name(path)))))?;
+        let (src, size) = self
+            .file(path)
+            .map_err(|e| e.context(format!("can't read {}", quote(&base_name(path)))))?;
         let name = base_name(path);
         let title = name[..name.len() - ext_of_str(&name).len()].to_string();
         if let Some((mode, stride)) = bare_data_layout(src.as_ref(), size) {
@@ -165,13 +184,31 @@ impl Disc {
                 return Err(Error::bare(ErrorKind::NotCd));
             }
             self.format = if stride == 2048 { "iso" } else { "raw" }.into();
-            self.add_extent(Extent { lba: 0, sectors, src: Some(src), stride, declared: true, data: true, ..Extent::default() });
-            self.tracks = vec![Track { number: 1, audio: false, mode: mode.into(), start: 0, end: sectors, ..Track::default() }];
+            self.add_extent(Extent {
+                lba: 0,
+                sectors,
+                src: Some(src),
+                stride,
+                declared: true,
+                data: true,
+                ..Extent::default()
+            });
+            self.tracks = vec![Track {
+                number: 1,
+                audio: false,
+                mode: mode.into(),
+                start: 0,
+                end: sectors,
+                ..Track::default()
+            }];
             self.text.title = title;
             return Ok(());
         }
         self.format = "raw".into();
-        if size < SECTOR_BYTES * FRAMES_PER_SECOND || size % SECTOR_BYTES != 0 || size > MAX_SECTORS * SECTOR_BYTES {
+        if size < SECTOR_BYTES * FRAMES_PER_SECOND
+            || size % SECTOR_BYTES != 0
+            || size > MAX_SECTORS * SECTOR_BYTES
+        {
             return Err(Error::bare(ErrorKind::NotCd));
         }
         if looks_like_data(src.as_ref(), size) {
@@ -199,10 +236,26 @@ impl Disc {
         if seen == 0 || smooth * 2 < seen {
             return Err(Error::bare(ErrorKind::NotCd));
         }
-        self.add_extent(Extent { lba: 0, sectors, src: Some(src), ..Extent::default() });
-        self.tracks = vec![Track { number: 1, audio: true, mode: "AUDIO".into(), start: 0, end: sectors, ..Track::default() }];
+        self.add_extent(Extent {
+            lba: 0,
+            sectors,
+            src: Some(src),
+            ..Extent::default()
+        });
+        self.tracks = vec![Track {
+            number: 1,
+            audio: true,
+            mode: "AUDIO".into(),
+            start: 0,
+            end: sectors,
+            ..Track::default()
+        }];
         self.text.title = title;
-        self.warn("no-sheet", "This image has no sheet saying where its tracks are, so it plays as one long track.".into());
+        self.warn(
+            "no-sheet",
+            "This image has no sheet saying where its tracks are, so it plays as one long track."
+                .into(),
+        );
         Ok(())
     }
 
@@ -269,7 +322,13 @@ fn has_dts_sync(b: &[u8]) -> bool {
 /// Spots a file system or a CD data sector at the places they must be.
 fn looks_like_data(r: &dyn ReadAt, size: i64) -> bool {
     let mut b = [0u8; 32];
-    for at in [16 * 2048, 16 * 2352, 16 * 2352 + 16, 16 * 2352 + 24, 256 * 2048] {
+    for at in [
+        16 * 2048,
+        16 * 2352,
+        16 * 2352 + 16,
+        16 * 2352 + 24,
+        256 * 2048,
+    ] {
         if at + b.len() as i64 > size {
             continue;
         }

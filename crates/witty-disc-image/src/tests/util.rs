@@ -24,7 +24,8 @@ pub(crate) fn tone(start: i64, sectors: i64, freq: f64) -> Vec<u8> {
     let mut out = vec![0u8; (sectors * SECTOR_BYTES) as usize];
     for i in 0..(sectors * SECTOR_SAMPLES) as usize {
         let at = (start + i as i64) as f64 / SAMPLE_RATE as f64;
-        let l = (9000.0 * (2.0 * PI * freq * at).sin() + 3000.0 * (2.0 * PI * freq * 2.5 * at).sin()) as i16;
+        let l = (9000.0 * (2.0 * PI * freq * at).sin()
+            + 3000.0 * (2.0 * PI * freq * 2.5 * at).sin()) as i16;
         let r = (9000.0 * (2.0 * PI * freq * at).cos()) as i16;
         out[i * 4..i * 4 + 2].copy_from_slice(&l.to_le_bytes());
         out[i * 4 + 2..i * 4 + 4].copy_from_slice(&r.to_le_bytes());
@@ -107,7 +108,9 @@ pub(crate) fn exercise(d: Arc<Disc>) {
     let _ = d.toc().music_brainz_id();
     let _ = d.toc().cddb_id();
     let _ = d.facts();
-    let Ok(s) = Stream::new(d.clone(), None, 1, true) else { return };
+    let Ok(s) = Stream::new(d.clone(), None, 1, true) else {
+        return;
+    };
     let mut buf = vec![0u8; 8192];
     for at in [0, 3, s.size() / 2, s.size() - 1, s.size()] {
         if at >= 0 {
@@ -142,7 +145,11 @@ impl XorShift {
 
     /// A number below `n` (0 for 0).
     pub(crate) fn below(&mut self, n: usize) -> usize {
-        if n == 0 { 0 } else { (self.next() % n as u64) as usize }
+        if n == 0 {
+            0
+        } else {
+            (self.next() % n as u64) as usize
+        }
     }
 
     /// Bytes of noise.

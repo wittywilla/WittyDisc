@@ -29,7 +29,11 @@ pub struct Toc {
 
 /// Go's `%0*X`: upper-case hex, zero-padded to `width` with any sign counted in it.
 fn hex(v: i64, width: usize) -> String {
-    if v < 0 { format!("-{:0w$X}", v.unsigned_abs(), w = width.saturating_sub(1)) } else { format!("{v:0width$X}") }
+    if v < 0 {
+        format!("-{:0w$X}", v.unsigned_abs(), w = width.saturating_sub(1))
+    } else {
+        format!("{v:0width$X}")
+    }
 }
 
 impl Toc {
@@ -45,7 +49,11 @@ impl Toc {
         b.push_str(&hex(self.lead_out, 8));
         for i in 1..=99i64 {
             let n = i - self.first;
-            let v = if n >= 0 { self.offsets.get(n as usize).copied().unwrap_or(0) } else { 0 };
+            let v = if n >= 0 {
+                self.offsets.get(n as usize).copied().unwrap_or(0)
+            } else {
+                0
+            };
             b.push_str(&hex(v, 8));
         }
         let sum = Sha1::digest(b.as_bytes());
@@ -75,7 +83,9 @@ impl Toc {
     /// The older eight-digit disc id. It is only shown, for matching a disc against other tools'
     /// logs; nothing here looks it up.
     pub fn cddb_id(&self) -> String {
-        let Some(&first) = self.offsets.first() else { return String::new() };
+        let Some(&first) = self.offsets.first() else {
+            return String::new();
+        };
         let mut sum = 0i64;
         for o in &self.offsets {
             let mut s = o / FRAMES_PER_SECOND;
@@ -96,8 +106,14 @@ impl Disc {
     /// image kept that gap.
     pub fn toc(&self) -> Toc {
         let audio = self.audio_tracks();
-        let (Some(first), Some(last)) = (audio.first(), audio.last()) else { return Toc::default() };
-        let mut t = Toc { first: first.number, last: last.number, ..Toc::default() };
+        let (Some(first), Some(last)) = (audio.first(), audio.last()) else {
+            return Toc::default();
+        };
+        let mut t = Toc {
+            first: first.number,
+            last: last.number,
+            ..Toc::default()
+        };
         t.offsets = audio.iter().map(|a| a.start + LEAD_IN).collect();
         let mut end = last.end;
         if let Some(n) = self.tracks.iter().find(|n| !n.audio && n.start >= end)

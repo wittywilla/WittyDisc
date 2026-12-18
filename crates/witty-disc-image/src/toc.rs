@@ -9,10 +9,15 @@
 //! a piece with no length runs to the end of its file. Tracks therefore start at sector 0 with no
 //! 2-second lead-in of their own.
 
-#![allow(clippy::manual_range_contains, clippy::collapsible_match, clippy::too_many_arguments)]
+#![allow(
+    clippy::manual_range_contains,
+    clippy::collapsible_match,
+    clippy::too_many_arguments
+)]
 
 use crate::{
-    Disc, Extent, Index, MAX_DISC_SECTORS, MAX_INDEXES, MAX_SECTORS, MAX_TRACKS, Result, SAMPLE_BYTES, SECTOR_BYTES, SECTOR_SAMPLES, Text, Track,
+    Disc, Extent, Index, MAX_DISC_SECTORS, MAX_INDEXES, MAX_SECTORS, MAX_TRACKS, Result,
+    SAMPLE_BYTES, SECTOR_BYTES, SECTOR_SAMPLES, Text, Track,
     cdtext::{printable, sheet_text},
     cue::{capitalize, parse_msf, read_sheet, same_name_audio},
     error::{Error, ErrorKind},
@@ -121,7 +126,10 @@ impl<'a> TocLexer<'a> {
                 }
             } else if c == b'{' || c == b'}' || c == b',' {
                 self.pos += 1;
-                return Some(TocToken { text: &s[self.pos - 1..self.pos], quoted: false });
+                return Some(TocToken {
+                    text: &s[self.pos - 1..self.pos],
+                    quoted: false,
+                });
             } else if c == b'"' {
                 let from = self.pos + 1;
                 let mut i = from;
@@ -136,18 +144,27 @@ impl<'a> TocLexer<'a> {
                 if i < b.len() && b[i] == b'"' {
                     self.pos += 1;
                 }
-                return Some(TocToken { text: &s[from..i], quoted: true });
+                return Some(TocToken {
+                    text: &s[from..i],
+                    quoted: true,
+                });
             } else {
                 let from = self.pos;
                 self.pos += 1;
                 while self.pos < b.len() {
                     let c = b[self.pos];
-                    if is_space(c) || matches!(c, b'{' | b'}' | b',' | b'"') || b[self.pos..].starts_with(b"//") {
+                    if is_space(c)
+                        || matches!(c, b'{' | b'}' | b',' | b'"')
+                        || b[self.pos..].starts_with(b"//")
+                    {
                         break;
                     }
                     self.pos += 1;
                 }
-                return Some(TocToken { text: &s[from..self.pos], quoted: false });
+                return Some(TocToken {
+                    text: &s[from..self.pos],
+                    quoted: false,
+                });
             }
         }
         None
@@ -193,7 +210,9 @@ pub(crate) fn toc_text(s: &str) -> String {
         if i + 3 < b.len() {
             let d = &b[i + 1..i + 4];
             if d.iter().all(|c| (b'0'..=b'7').contains(c)) {
-                let v = u32::from(d[0] - b'0') * 64 + u32::from(d[1] - b'0') * 8 + u32::from(d[2] - b'0');
+                let v = u32::from(d[0] - b'0') * 64
+                    + u32::from(d[1] - b'0') * 8
+                    + u32::from(d[2] - b'0');
                 if v <= 255 {
                     let mut buf = [0u8; 4];
                     let ch = char::from_u32(v).unwrap_or('\u{fffd}');
@@ -458,7 +477,15 @@ impl Disc {
                         continue;
                     };
                     if n > 0 {
-                        add_piece(self, &mut tracks[ci], &mut pieces, TocPiece { length: n, ..TocPiece::default() });
+                        add_piece(
+                            self,
+                            &mut tracks[ci],
+                            &mut pieces,
+                            TocPiece {
+                                length: n,
+                                ..TocPiece::default()
+                            },
+                        );
                     }
                 }
                 "FILE" | "AUDIOFILE" | "DATAFILE" => {
@@ -467,7 +494,10 @@ impl Disc {
                         continue;
                     }
                     l.next();
-                    let mut p = TocPiece { name: toc_name(name.text), ..TocPiece::default() };
+                    let mut p = TocPiece {
+                        name: toc_name(name.text),
+                        ..TocPiece::default()
+                    };
                     let mut bad = false;
                     let mut pos: Vec<&str> = Vec::new();
                     while let Some(v) = l.peek() {
@@ -555,7 +585,15 @@ impl Disc {
                         continue;
                     };
                     if n > 0 {
-                        add_piece(self, &mut tracks[ci], &mut pieces, TocPiece { length: n, ..TocPiece::default() });
+                        add_piece(
+                            self,
+                            &mut tracks[ci],
+                            &mut pieces,
+                            TocPiece {
+                                length: n,
+                                ..TocPiece::default()
+                            },
+                        );
                     }
                     let t = &mut tracks[ci];
                     t.start_pieces = t.pieces.len() as i64;
@@ -606,7 +644,12 @@ impl Disc {
 
     /// Reads a CD_TEXT block whose `{` has been read. Only language 0 is used: it is what a
     /// player without a language setting shows.
-    fn read_toc_text(&mut self, l: &mut TocLexer<'_>, target: &mut Text, mut isrc: Option<&mut String>) {
+    fn read_toc_text(
+        &mut self,
+        l: &mut TocLexer<'_>,
+        target: &mut Text,
+        mut isrc: Option<&mut String>,
+    ) {
         loop {
             let Some(tok) = l.next() else { return };
             if !tok.quoted && tok.text == "}" {
@@ -649,7 +692,12 @@ impl Disc {
 
     /// Reads the items of a language block. Binary values in braces say nothing a person would
     /// read, so they are passed over.
-    fn read_toc_items(&mut self, l: &mut TocLexer<'_>, target: &mut Text, mut isrc: Option<&mut String>) {
+    fn read_toc_items(
+        &mut self,
+        l: &mut TocLexer<'_>,
+        target: &mut Text,
+        mut isrc: Option<&mut String>,
+    ) {
         loop {
             let Some(key) = l.next() else { return };
             if !key.quoted && key.text == "}" {
@@ -707,7 +755,10 @@ impl Disc {
         self.format = "toc".into();
         let tracks = self.parse_toc(&sheet_text(&raw));
         if tracks.is_empty() {
-            return Err(Error::wrap(ErrorKind::NotCd, "this TOC file lists no tracks"));
+            return Err(Error::wrap(
+                ErrorKind::NotCd,
+                "this TOC file lists no tracks",
+            ));
         }
 
         // What each file is, once however many pieces name it.
@@ -739,7 +790,10 @@ impl Disc {
                     && let Some(q) = same_name_audio(&*self.fs, path)
                 {
                     // A renamed rip: the sheet's only file under another name.
-                    let base = q.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let base = q
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
                     at = plain_file_beside(&*self.fs, dir, &base);
                 }
                 let at = match at {
@@ -802,7 +856,10 @@ impl Disc {
             }
             tr.end = lba;
             for (i, at) in t.indexes.iter().enumerate() {
-                tr.indexes.push(Index { number: i as i64 + 2, lba: tr.start + at });
+                tr.indexes.push(Index {
+                    number: i as i64 + 2,
+                    lba: tr.start + at,
+                });
             }
             self.tracks.push(tr);
         }
@@ -827,7 +884,12 @@ impl Disc {
     ) -> (i64, bool) {
         if p.name.is_empty() {
             let n = t.sectors_of(p.length);
-            self.add_extent(Extent { lba, sectors: n, data: !t.audio, ..Extent::default() });
+            self.add_extent(Extent {
+                lba,
+                sectors: n,
+                data: !t.audio,
+                ..Extent::default()
+            });
             return (n, false);
         }
         let Some(Some(af)) = opened.get(&(p.name.clone(), p.swap)) else {
@@ -878,10 +940,23 @@ mod tests {
 
     #[test]
     fn lexer_splits_words_strings_and_braces() {
-        assert_eq!(words("TRACK AUDIO // note\nFILE \"a b.bin\" 0"), vec![w("TRACK"), w("AUDIO"), w("FILE"), q("a b.bin"), w("0")]);
+        assert_eq!(
+            words("TRACK AUDIO // note\nFILE \"a b.bin\" 0"),
+            vec![w("TRACK"), w("AUDIO"), w("FILE"), q("a b.bin"), w("0")]
+        );
         assert_eq!(
             words("CD_TEXT{LANGUAGE 0{TITLE\"x\"}}"),
-            vec![w("CD_TEXT"), w("{"), w("LANGUAGE"), w("0"), w("{"), w("TITLE"), q("x"), w("}"), w("}")]
+            vec![
+                w("CD_TEXT"),
+                w("{"),
+                w("LANGUAGE"),
+                w("0"),
+                w("{"),
+                w("TITLE"),
+                q("x"),
+                w("}"),
+                w("}")
+            ]
         );
         assert_eq!(words("1, 2"), vec![w("1"), w(","), w("2")]);
     }
@@ -889,7 +964,10 @@ mod tests {
     #[test]
     fn lexer_keeps_backslashes_and_ends_strings_at_a_newline() {
         assert_eq!(words(r#""a\"b" x"#), vec![q(r#"a\"b"#), w("x")]);
-        assert_eq!(words("\"never ends\nnext"), vec![q("never ends"), w("next")]);
+        assert_eq!(
+            words("\"never ends\nnext"),
+            vec![q("never ends"), w("next")]
+        );
         assert_eq!(words("\"unended"), vec![q("unended")]);
         assert_eq!(words("\"a\\"), vec![q("a\\")]);
         assert!(words("   // only a comment").is_empty());
@@ -915,7 +993,10 @@ mod tests {
         l.next();
         l.skip_block();
         assert!(l.next().is_none());
-        assert_eq!(words("\"caf\\é\" é\u{1f600}x"), vec![q("caf\\é"), w("é\u{1f600}x")]);
+        assert_eq!(
+            words("\"caf\\é\" é\u{1f600}x"),
+            vec![q("caf\\é"), w("é\u{1f600}x")]
+        );
     }
 
     #[test]

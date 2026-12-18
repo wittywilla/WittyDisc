@@ -10,8 +10,8 @@
 
 use super::{
     ccd::ccd_entry_text,
-    nrg::{NrgBuilder, NrgCueEntry, ce, cues, cuex, dao, dt},
     images::{MdsTrack, mds},
+    nrg::{NrgBuilder, NrgCueEntry, ce, cues, cuex, dao, dt},
     tocfile::{TOC_SHEET, fmt_make_packs, fmt_write},
 };
 use crate::{Disc, SECTOR_BYTES, SESSION_GAP, Stream, USER_DATA_BYTES, fs::StdFs};
@@ -61,7 +61,9 @@ fn mutate(seed: &[u8], rng: &mut Rng) -> Vec<u8> {
             5 if !b.is_empty() => {
                 // Digits and separators are what sheets are made of.
                 let i = rng.below(b.len());
-                b[i] = *b"0123456789:#\"{}, \n-9".get(rng.below(20)).unwrap_or(&b'0');
+                b[i] = *b"0123456789:#\"{}, \n-9"
+                    .get(rng.below(20))
+                    .unwrap_or(&b'0');
             }
             6 if b.len() > 2 => {
                 let from = rng.below(b.len() - 1);
@@ -79,11 +81,15 @@ fn mutate(seed: &[u8], rng: &mut Rng) -> Vec<u8> {
 /// The sibling file: short enough to be quick, and not all one value. It ends part way through a
 /// sector, as a damaged file may.
 fn fuzz_sectors() -> Vec<u8> {
-    (0..40 * SECTOR_BYTES as usize + 123).map(|i| (i.wrapping_mul(7) + (i >> 8)) as u8).collect()
+    (0..40 * SECTOR_BYTES as usize + 123)
+        .map(|i| (i.wrapping_mul(7) + (i >> 8)) as u8)
+        .collect()
 }
 
 fn fuzz_open(path: &Path) {
-    let Ok(d) = Disc::open(Arc::new(StdFs), path) else { return };
+    let Ok(d) = Disc::open(Arc::new(StdFs), path) else {
+        return;
+    };
     if let Some(t) = d.tracks.iter().find(|t| !t.audio).cloned() {
         let mut b = vec![0u8; 2 * USER_DATA_BYTES];
         for lba in [t.pregap, t.start, (t.start + t.end) / 2, t.end - 2, t.end] {
@@ -96,7 +102,9 @@ fn fuzz_open(path: &Path) {
     d.toc();
     d.duration_sec();
     let d = Arc::new(d);
-    let Ok(s) = Stream::new(d.clone(), None, 1, false) else { return };
+    let Ok(s) = Stream::new(d.clone(), None, 1, false) else {
+        return;
+    };
     let mut buf = vec![0u8; 3 * SECTOR_BYTES as usize];
     let _ = s.read_at(&mut buf, 0);
     let _ = s.read_at(&mut buf, s.size() / 2 + 1);
@@ -167,17 +175,38 @@ fn fuzz_nrg() {
     let lim = pcm.len() as i64;
     let sb = SECTOR_BYTES;
     let mut d = NrgBuilder::new(pcm.clone());
-    let entries: [NrgCueEntry; 6] =
-        [ce(0x01, 0, 0, -150), ce(0x01, 1, 0, -150), ce(0x01, 1, 1, 0), ce(0x11, 2, 0, 1), ce(0x11, 2, 1, 2), ce(0x01, 0xaa, 1, 4)];
+    let entries: [NrgCueEntry; 6] = [
+        ce(0x01, 0, 0, -150),
+        ce(0x01, 1, 0, -150),
+        ce(0x01, 1, 1, 0),
+        ce(0x11, 2, 0, 1),
+        ce(0x11, 2, 1, 2),
+        ce(0x01, 0xaa, 1, 4),
+    ];
     d.chunk("CUEX", &cuex(&entries));
-    d.chunk("DAOX", &dao(true, "1234567890123", 1, 2, &[dt("USTST2600001", 2352, 7, 0, 0, sb), dt("", 2352, 7, sb, 2 * sb, lim)]));
-    d.chunk("CDTX", &fmt_make_packs(0x80, &["T", "A", "B"])).chunk("SINF", &[0, 0, 0, 2]);
+    d.chunk(
+        "DAOX",
+        &dao(
+            true,
+            "1234567890123",
+            1,
+            2,
+            &[
+                dt("USTST2600001", 2352, 7, 0, 0, sb),
+                dt("", 2352, 7, sb, 2 * sb, lim),
+            ],
+        ),
+    );
+    d.chunk("CDTX", &fmt_make_packs(0x80, &["T", "A", "B"]))
+        .chunk("SINF", &[0, 0, 0, 2]);
     let mut v1 = NrgBuilder::new(pcm.clone());
     v1.v1 = true;
     v1.chunk("CUES", &cues(&[ce(0x01, 1, 1, 0), ce(0x01, 0xaa, 1, 4)]));
     v1.chunk("DAOI", &dao(false, "", 1, 1, &[dt("", 2352, 7, 0, 0, lim)]));
     let mut etn = NrgBuilder::new(pcm);
-    etn.chunk("ETN2", &[0u8; 32]).chunk("ETNF", &[0u8; 20]).chunk("TINF", &[0u8; 12]);
+    etn.chunk("ETN2", &[0u8; 32])
+        .chunk("ETNF", &[0u8; 20])
+        .chunk("TINF", &[0u8; 12]);
     let seeds = vec![d.bytes(), v1.bytes(), etn.bytes()];
     fuzz(&seeds, 1 << 18, "x.nrg", None, 1500);
 }
@@ -189,11 +218,51 @@ fn fuzz_mds() {
         0x01,
         40,
         &[
-            MdsTrack { mode: 0xa9, point: 1, stored: sb, sub: false, start: 0, offset: 0, extra: Some((150, 20)) },
-            MdsTrack { mode: 0xaa, point: 2, stored: sb, sub: false, start: 25, offset: 20 * sb as u64, extra: Some((5, 15)) },
+            MdsTrack {
+                mode: 0xa9,
+                point: 1,
+                stored: sb,
+                sub: false,
+                start: 0,
+                offset: 0,
+                extra: Some((150, 20)),
+            },
+            MdsTrack {
+                mode: 0xaa,
+                point: 2,
+                stored: sb,
+                sub: false,
+                start: 25,
+                offset: 20 * sb as u64,
+                extra: Some((5, 15)),
+            },
         ],
     );
-    let dvd = mds(0x10, 20, &[MdsTrack { mode: 0x02, point: 1, stored: 2048, sub: false, start: 0, offset: 0, extra: None }]);
-    let sub = mds(0x02, 0, &[MdsTrack { mode: 0xa9, point: 1, stored: sb + 96, sub: true, start: 0, offset: 0, extra: Some((0, 10)) }]);
+    let dvd = mds(
+        0x10,
+        20,
+        &[MdsTrack {
+            mode: 0x02,
+            point: 1,
+            stored: 2048,
+            sub: false,
+            start: 0,
+            offset: 0,
+            extra: None,
+        }],
+    );
+    let sub = mds(
+        0x02,
+        0,
+        &[MdsTrack {
+            mode: 0xa9,
+            point: 1,
+            stored: sb + 96,
+            sub: true,
+            start: 0,
+            offset: 0,
+            extra: Some((0, 10)),
+        }],
+    );
     fuzz(&[cd, dvd, sub], 1 << 16, "x.mds", Some("x.mdf"), 1500);
 }

@@ -59,7 +59,10 @@ pub struct Error {
 impl Error {
     /// An error of a kind, with the whole sentence it reads as.
     pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
-        Self { kind, message: message.into() }
+        Self {
+            kind,
+            message: message.into(),
+        }
     }
 
     /// The kind's own sentence, alone: `ErrNotCD` in the Go engine.
@@ -79,7 +82,10 @@ impl Error {
 
     /// The same error with words in front, keeping its kind: Go's `fmt.Errorf("...: %w", err)`.
     pub fn context(self, before: impl fmt::Display) -> Self {
-        Self { kind: self.kind, message: format!("{before}: {}", self.message) }
+        Self {
+            kind: self.kind,
+            message: format!("{before}: {}", self.message),
+        }
     }
 
     /// Its kind.

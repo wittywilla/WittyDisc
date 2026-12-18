@@ -8,8 +8,8 @@
 //! in the file before its index 1.
 
 use crate::{
-    Disc, Error, ErrorKind, Extent, FRAMES_PER_SECOND, Index, MAX_DISC_SECTORS, MAX_INDEXES, MAX_SHEET, MAX_TRACKS, Result, SECTOR_BYTES, Text,
-    Track,
+    Disc, Error, ErrorKind, Extent, FRAMES_PER_SECOND, Index, MAX_DISC_SECTORS, MAX_INDEXES,
+    MAX_SHEET, MAX_TRACKS, Result, SECTOR_BYTES, Text, Track,
     cdtext::{printable, sheet_text},
     disc::{base_name, dir_of, first_existing, quote, with_ext},
     fs::Fs,
@@ -127,12 +127,20 @@ pub(crate) fn sheet_fields(line: &str) -> Vec<String> {
 /// A sheet's bytes, refused when it isn't a file or is far too large.
 pub(crate) fn read_sheet(fs: &dyn Fs, path: &Path) -> Result<Vec<u8>> {
     let name = quote(&base_name(path));
-    let meta = fs.stat(path).map_err(|e| Error::from(e).context(format!("can't read {name}")))?;
+    let meta = fs
+        .stat(path)
+        .map_err(|e| Error::from(e).context(format!("can't read {name}")))?;
     if !meta.is_file {
-        return Err(Error::wrap(ErrorKind::NotCd, format!("{name} isn't a file")));
+        return Err(Error::wrap(
+            ErrorKind::NotCd,
+            format!("{name} isn't a file"),
+        ));
     }
     if meta.len > MAX_SHEET as u64 {
-        return Err(Error::wrap(ErrorKind::NotCd, format!("{name} is far too large to be a sheet")));
+        return Err(Error::wrap(
+            ErrorKind::NotCd,
+            format!("{name} is far too large to be a sheet"),
+        ));
     }
     let src = fs.open(path)?;
     let mut b = vec![0u8; meta.len as usize];
@@ -153,12 +161,17 @@ pub(crate) fn capitalize(s: &str) -> String {
 /// The audio beside a sheet when the name inside it is stale: the file named like the sheet.
 pub(crate) fn same_name_audio(fs: &dyn Fs, sheet: &Path) -> Option<PathBuf> {
     let with = |exts: &[&str]| exts.iter().map(|e| with_ext(sheet, e)).collect::<Vec<_>>();
-    let own = with(&[".bin", ".wav", ".img", ".flac", ".BIN", ".WAV", ".IMG", ".FLAC"]);
+    let own = with(&[
+        ".bin", ".wav", ".img", ".flac", ".BIN", ".WAV", ".IMG", ".FLAC",
+    ]);
     if let Some(p) = first_existing(fs, &own) {
         return Some(p);
     }
     if fs.has_foreign_audio() {
-        let foreign = with(&[".ape", ".wv", ".m4a", ".tta", ".mp3", ".ogg", ".wma", ".opus", ".APE", ".WV", ".M4A", ".MP3"]);
+        let foreign = with(&[
+            ".ape", ".wv", ".m4a", ".tta", ".mp3", ".ogg", ".wma", ".opus", ".APE", ".WV", ".M4A",
+            ".MP3",
+        ]);
         return first_existing(fs, &foreign);
     }
     None
@@ -168,12 +181,20 @@ pub(crate) fn same_name_audio(fs: &dyn Fs, sheet: &Path) -> Option<PathBuf> {
 fn file_segments(tracks: &[CueTrack], file: usize) -> Vec<CueSeg> {
     let mut segs: Vec<CueSeg> = Vec::new();
     for t in tracks {
-        let Some(x) = t.indexes.iter().find(|x| x.file == file) else { continue };
+        let Some(x) = t.indexes.iter().find(|x| x.file == file) else {
+            continue;
+        };
         let (stride, audio) = sector_stride(&t.mode);
         let start = if segs.is_empty() { 0 } else { x.msf };
-        let differs = segs.last().is_none_or(|l| l.stride != stride || l.data == audio);
+        let differs = segs
+            .last()
+            .is_none_or(|l| l.stride != stride || l.data == audio);
         if differs && segs.last().is_none_or(|l| start > l.start) {
-            segs.push(CueSeg { start, stride, data: !audio });
+            segs.push(CueSeg {
+                start,
+                stride,
+                data: !audio,
+            });
         }
     }
     segs
@@ -221,7 +242,9 @@ impl CueFile {
 
 /// Whether a track before `t` has an index in `file`.
 fn file_has_earlier_track(tracks: &[CueTrack], t: usize, file: usize) -> bool {
-    tracks[..t].iter().any(|o| o.indexes.iter().any(|x| x.file == file))
+    tracks[..t]
+        .iter()
+        .any(|o| o.indexes.iter().any(|x| x.file == file))
 }
 
 impl Disc {
@@ -252,13 +275,23 @@ impl Disc {
                     }
                     let typ = arg(f.len() - 1).to_uppercase();
                     let motorola = typ == "MOTOROLA";
-                    files.push(CueFile { name: f[1].clone(), big_endian: motorola, declared: motorola, ..CueFile::default() });
+                    files.push(CueFile {
+                        name: f[1].clone(),
+                        big_endian: motorola,
+                        declared: motorola,
+                        ..CueFile::default()
+                    });
                 }
                 "TRACK" => {
                     let n = atoi(&arg(1));
                     match n {
                         Some(n) if tracks.len() < MAX_TRACKS as usize + 1 => {
-                            tracks.push(CueTrack { number: n, mode: arg(2).to_uppercase(), session, ..CueTrack::default() });
+                            tracks.push(CueTrack {
+                                number: n,
+                                mode: arg(2).to_uppercase(),
+                                session,
+                                ..CueTrack::default()
+                            });
                             cur = Some(tracks.len() - 1);
                         }
                         _ => cur = None,
@@ -269,11 +302,17 @@ impl Disc {
                     if files.is_empty() || tracks[c].indexes.len() >= MAX_INDEXES {
                         continue;
                     }
-                    let (Some(n), Some(msf)) = (atoi(&arg(1)), parse_msf(&arg(2))) else { continue };
+                    let (Some(n), Some(msf)) = (atoi(&arg(1)), parse_msf(&arg(2))) else {
+                        continue;
+                    };
                     if !(0..=99).contains(&n) {
                         continue;
                     }
-                    tracks[c].indexes.push(CueIndex { number: n, file: files.len() - 1, msf });
+                    tracks[c].indexes.push(CueIndex {
+                        number: n,
+                        file: files.len() - 1,
+                        msf,
+                    });
                 }
                 "PREGAP" | "POSTGAP" => {
                     if let (Some(v), Some(c)) = (parse_msf(&arg(1)), cur) {
@@ -327,7 +366,10 @@ impl Disc {
             }
         }
         if tracks.is_empty() || files.is_empty() {
-            return Err(Error::wrap(ErrorKind::NotCd, "this cue sheet lists no tracks"));
+            return Err(Error::wrap(
+                ErrorKind::NotCd,
+                "this cue sheet lists no tracks",
+            ));
         }
 
         // What each file holds and how it is laid out.
@@ -339,7 +381,11 @@ impl Disc {
                 Ok(p) => p,
                 Err(err) => {
                     // A renamed rip: the sheet's only file under another name.
-                    let renamed = if single { same_name_audio(self.fs.as_ref(), path) } else { None };
+                    let renamed = if single {
+                        same_name_audio(self.fs.as_ref(), path)
+                    } else {
+                        None
+                    };
                     match renamed {
                         Some(p) => p,
                         None => {
@@ -369,7 +415,10 @@ impl Disc {
             cf.base = base;
             base += cf.sectors;
             if cf.sectors > MAX_DISC_SECTORS || base > MAX_DISC_SECTORS {
-                return Err(Error::wrap(ErrorKind::NotCd, "this cue sheet describes a disc longer than any disc can be"));
+                return Err(Error::wrap(
+                    ErrorKind::NotCd,
+                    "this cue sheet describes a disc longer than any disc can be",
+                ));
             }
         }
         self.build_cue_tracks(&tracks, &files);
@@ -408,7 +457,13 @@ impl Disc {
         let mut laid: Vec<Placed> = Vec::new();
         for (ti, t) in tracks.iter().enumerate() {
             let Some(one) = t.indexes.iter().position(|x| x.number == 1) else {
-                self.warn("bad-tracks", format!("Track {} has no index 1 in its cue sheet and was left out.", t.number));
+                self.warn(
+                    "bad-tracks",
+                    format!(
+                        "Track {} has no index 1 in its cue sheet and was left out.",
+                        t.number
+                    ),
+                );
                 continue;
             };
             let (_, audio) = sector_stride(&t.mode);
@@ -416,13 +471,23 @@ impl Disc {
             let start = t.indexes[one];
             // Sectors before the first index in a file belong to the track that opens it, as a
             // pregap: that is where a hidden track lives.
-            if first.number >= 1 && first.msf > 0 && !file_has_earlier_track(tracks, ti, first.file) {
-                first = CueIndex { number: 0, file: first.file, msf: 0 };
+            if first.number >= 1 && first.msf > 0 && !file_has_earlier_track(tracks, ti, first.file)
+            {
+                first = CueIndex {
+                    number: 0,
+                    file: first.file,
+                    msf: 0,
+                };
             }
             let at = |x: CueIndex, shift: i64| files[x.file].base + x.msf + shift;
             let pregap = at(first, shift);
             if t.pregap > 0 {
-                self.add_extent(Extent { lba: pregap, sectors: t.pregap, data: !audio, ..Extent::default() });
+                self.add_extent(Extent {
+                    lba: pregap,
+                    sectors: t.pregap,
+                    data: !audio,
+                    ..Extent::default()
+                });
                 shift += t.pregap;
             }
             let mut tr = Track {
@@ -441,11 +506,19 @@ impl Disc {
             };
             for x in &t.indexes[one + 1..] {
                 if x.number > 1 {
-                    tr.indexes.push(Index { number: x.number, lba: at(*x, shift) });
+                    tr.indexes.push(Index {
+                        number: x.number,
+                        lba: at(*x, shift),
+                    });
                 }
             }
             self.tracks.push(tr);
-            laid.push(Placed { tr: self.tracks.len() - 1, first, shift, postgap: t.postgap });
+            laid.push(Placed {
+                tr: self.tracks.len() - 1,
+                first,
+                shift,
+                postgap: t.postgap,
+            });
             shift += t.postgap;
         }
         // Each track's sectors run to the next track's first index, or the end of its file; files
@@ -462,7 +535,11 @@ impl Disc {
             let mut lba = files[from.file].base + from.msf + l.shift;
             for (f, cf) in files.iter().enumerate().take(end_file + 1).skip(from.file) {
                 let mut start = if f == from.file { from.msf } else { 0 };
-                let stop = if f == end_file { end_sector.min(cf.sectors) } else { cf.sectors };
+                let stop = if f == end_file {
+                    end_sector.min(cf.sectors)
+                } else {
+                    cf.sectors
+                };
                 let Some(af) = &cf.audio else { continue };
                 while start < stop {
                     let (off, stride, data) = cf.byte_of(start);
@@ -491,7 +568,11 @@ impl Disc {
             self.tracks[tr].end = lba;
             if postgap > 0 {
                 // The track's own postgap: generated silence after it.
-                self.add_extent(Extent { lba, sectors: postgap, ..Extent::default() });
+                self.add_extent(Extent {
+                    lba,
+                    sectors: postgap,
+                    ..Extent::default()
+                });
                 self.tracks[tr].end += postgap;
             }
         }

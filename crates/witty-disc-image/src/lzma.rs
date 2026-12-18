@@ -144,7 +144,11 @@ impl Run<'_> {
             return self.tree(base + 2 + (ps << LEN_LOW), LEN_LOW);
         }
         if self.bit(base + 1) == 0 {
-            return (1 << LEN_LOW) + self.tree(base + 2 + (1 << POS_BITS << LEN_LOW) + (ps << LEN_MID), LEN_MID);
+            return (1 << LEN_LOW)
+                + self.tree(
+                    base + 2 + (1 << POS_BITS << LEN_LOW) + (ps << LEN_MID),
+                    LEN_MID,
+                );
         }
         (1 << LEN_LOW) + (1 << LEN_MID) + self.tree(base + 2 + (2 << POS_BITS << LEN_LOW), LEN_HIGH)
     }
@@ -153,7 +157,14 @@ impl Run<'_> {
 impl LzmaDecoder {
     /// Fills `dst` from `src`, with the settings given. It is an error if `src` runs out or asks
     /// for anything impossible before `dst` is full.
-    pub(crate) fn decode(&mut self, dst: &mut [u8], src: &[u8], lc: u32, lp: u32, pb: u32) -> Result<(), LzmaError> {
+    pub(crate) fn decode(
+        &mut self,
+        dst: &mut [u8],
+        src: &[u8],
+        lc: u32,
+        lp: u32,
+        pb: u32,
+    ) -> Result<(), LzmaError> {
         if lc > 8 || lp > 4 || pb > POS_BITS {
             return Err(LzmaError);
         }
@@ -167,7 +178,14 @@ impl LzmaDecoder {
         if code == 0xffff_ffff {
             return Err(LzmaError);
         }
-        let mut z = Run { probs: &mut self.probs, src, pos: 5, rng: 0xffff_ffff, code, short: false };
+        let mut z = Run {
+            probs: &mut self.probs,
+            src,
+            pos: 5,
+            rng: 0xffff_ffff,
+            code,
+            short: false,
+        };
         z.run(dst, lc, lp, pb)
     }
 }
@@ -186,7 +204,8 @@ impl Run<'_> {
             if self.bit(IS_MATCH + ((state << POS_BITS) + pos_state) as usize) == 0 {
                 // A literal byte, predicted from the one before it.
                 let prev = if at > 0 { u32::from(dst[at - 1]) } else { 0 };
-                let lit = LITERAL + 0x300 * ((((at as u32 & lp_mask) << lc) + (prev >> (8 - lc))) as usize);
+                let lit = LITERAL
+                    + 0x300 * ((((at as u32 & lp_mask) << lc) + (prev >> (8 - lc))) as usize);
                 let mut sym = 1u32;
                 if state >= 7 {
                     // Just after a match, the byte the match would have given next is a good guess.

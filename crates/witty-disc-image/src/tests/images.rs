@@ -25,7 +25,9 @@ const U: usize = USER_DATA_BYTES;
 
 /// `n` sectors of user data, each different and not all one value.
 fn payload(n: usize) -> Vec<u8> {
-    (0..n * U).map(|i| ((i / U) as u8).wrapping_mul(31) ^ (i as u8).wrapping_mul(7) ^ 0x5a).collect()
+    (0..n * U)
+        .map(|i| ((i / U) as u8).wrapping_mul(31) ^ (i as u8).wrapping_mul(7) ^ 0x5a)
+        .collect()
 }
 
 /// How a test stores each 2048 bytes of user data.
@@ -41,7 +43,9 @@ enum Form {
 fn sectors(data: &[u8], form: Form, sub: bool) -> Vec<u8> {
     let mut out = Vec::new();
     for (i, s) in data.chunks_exact(U).enumerate() {
-        let sync = [0u8, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0];
+        let sync = [
+            0u8, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0,
+        ];
         let header = |mode: u8| [(i / 4500) as u8, (i / 75 % 60) as u8, (i % 75) as u8, mode];
         match form {
             Form::Cooked => out.extend_from_slice(s),
@@ -93,15 +97,30 @@ fn cue_data_tracks_read_back_in_every_sector_form() {
         ("MODE2/2336", Form::Mode2_2336, false),
     ] {
         let name = mode.replace('/', "_");
-        write(dir.path(), &format!("{name}.bin"), &sectors(&data, form, sub));
+        write(
+            dir.path(),
+            &format!("{name}.bin"),
+            &sectors(&data, form, sub),
+        );
         let sheet = format!("FILE \"{name}.bin\" BINARY\nTRACK 01 {mode}\nINDEX 01 00:00:00\n");
         let d = open_any(&write(dir.path(), &format!("{name}.cue"), sheet.as_bytes()));
         assert_eq!(d.tracks.len(), 1, "{mode}");
-        assert!(!d.tracks[0].audio && d.tracks[0].end == 20, "{mode}: {:?}", d.tracks[0]);
+        assert!(
+            !d.tracks[0].audio && d.tracks[0].end == 20,
+            "{mode}: {:?}",
+            d.tracks[0]
+        );
         assert!(user(&d, 0, 20) == data, "{mode}: the user data differs");
-        assert!(user(&d, 7, 3) == data[7 * U..10 * U], "{mode}: sectors from the middle differ");
-        let e = Disc::open_audio(Arc::new(StdFs), &dir.path().join(format!("{name}.cue"))).unwrap_err();
-        assert!(e.is(ErrorKind::NoAudio), "{mode}: a data disc opened for music: {e}");
+        assert!(
+            user(&d, 7, 3) == data[7 * U..10 * U],
+            "{mode}: sectors from the middle differ"
+        );
+        let e =
+            Disc::open_audio(Arc::new(StdFs), &dir.path().join(format!("{name}.cue"))).unwrap_err();
+        assert!(
+            e.is(ErrorKind::NoAudio),
+            "{mode}: a data disc opened for music: {e}"
+        );
     }
 }
 
@@ -122,8 +141,14 @@ fn a_mixed_disc_plays_its_audio_and_reads_its_data() {
     s.read_at(&mut got, 0).unwrap();
     assert!(got == pcm, "the audio track differs");
     let mut b = vec![0u8; U];
-    assert!(d.read_user_data(12, &mut b).is_err(), "an audio sector has no user data");
-    assert!(d.read_user_data(0, &mut b[..100]).is_err(), "user data comes in whole sectors");
+    assert!(
+        d.read_user_data(12, &mut b).is_err(),
+        "an audio sector has no user data"
+    );
+    assert!(
+        d.read_user_data(0, &mut b[..100]).is_err(),
+        "user data comes in whole sectors"
+    );
 }
 
 #[test]
@@ -159,10 +184,18 @@ fn toc_ccd_nrg_and_chd_data_tracks_read_back() {
     let data = payload(12);
 
     write(dir.path(), "t.bin", &sectors(&data, Form::Mode1, false));
-    let d = open_any(&write(dir.path(), "t.toc", b"CD_ROM\nTRACK MODE1_RAW\nDATAFILE \"t.bin\"\n"));
+    let d = open_any(&write(
+        dir.path(),
+        "t.toc",
+        b"CD_ROM\nTRACK MODE1_RAW\nDATAFILE \"t.bin\"\n",
+    ));
     assert!(user(&d, 0, 12) == data, "TOC MODE1_RAW");
     write(dir.path(), "u.bin", &sectors(&data, Form::Cooked, false));
-    let d = open_any(&write(dir.path(), "u.toc", b"CD_ROM\nTRACK MODE1\nDATAFILE \"u.bin\"\n"));
+    let d = open_any(&write(
+        dir.path(),
+        "u.toc",
+        b"CD_ROM\nTRACK MODE1\nDATAFILE \"u.bin\"\n",
+    ));
     assert!(user(&d, 0, 12) == data, "TOC MODE1");
 
     write(dir.path(), "c.img", &sectors(&data, Form::Mode2, false));
@@ -182,7 +215,11 @@ fn toc_ccd_nrg_and_chd_data_tracks_read_back() {
 
     // A CHD stores every sector as a 2448-byte frame; a raw Mode 1 track keeps its header.
     let frames: Vec<u8> = sectors(&data, Form::Mode1, true);
-    let img = ChdImage { frames, meta: vec![track_line(1, "MODE1_RAW", 12, 0, "NONE", 0)], ..Default::default() };
+    let img = ChdImage {
+        frames,
+        meta: vec![track_line(1, "MODE1_RAW", 12, 0, "NONE", 0)],
+        ..Default::default()
+    };
     let d = open_any(&write(dir.path(), "x.chd", &img.build()));
     assert_eq!(d.tracks[0].mode, "MODE1/2352");
     assert!(user(&d, 0, 12) == data, "CHD MODE1_RAW");
@@ -257,7 +294,15 @@ fn an_alcohol_cd_with_audio_and_data_opens_through_either_file() {
         0x01,
         255,
         &[
-            MdsTrack { mode: 0xa9, point: 1, stored: sb, sub: false, start: 0, offset: 0, extra: Some((150, 75)) },
+            MdsTrack {
+                mode: 0xa9,
+                point: 1,
+                stored: sb,
+                sub: false,
+                start: 0,
+                offset: 0,
+                extra: Some((150, 75)),
+            },
             MdsTrack {
                 mode: 0xaa,
                 point: 2,
@@ -273,7 +318,11 @@ fn an_alcohol_cd_with_audio_and_data_opens_through_either_file() {
     for p in [sheet.clone(), dir.path().join("cd.mdf")] {
         let d = Arc::new(Disc::open_audio(Arc::new(StdFs), &p).unwrap());
         assert_eq!(d.format, "mds", "{}", p.display());
-        let t: Vec<_> = d.tracks.iter().map(|t| (t.number, t.audio, t.pregap, t.start, t.end)).collect();
+        let t: Vec<_> = d
+            .tracks
+            .iter()
+            .map(|t| (t.number, t.audio, t.pregap, t.start, t.end))
+            .collect();
         assert_eq!(t, vec![(1, true, 0, 0, 75), (2, false, 75, 225, 255)]);
         let s = Stream::new(d.clone(), Some(&[1]), 1, false).unwrap();
         let mut got = vec![0u8; s.size() as usize];
@@ -316,7 +365,8 @@ struct Track1(UserData);
 
 impl witty_isofs::Image for Track1 {
     fn read_at(&self, buf: &mut [u8], offset: i64) -> io::Result<usize> {
-        let off = u64::try_from(offset).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "negative offset"))?;
+        let off = u64::try_from(offset)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "negative offset"))?;
         ReadAt::read_at(&self.0, buf, off)
     }
 }
@@ -337,7 +387,11 @@ fn a_file_system_reads_from_inside_any_image() {
     let iso = iso_with_hello();
     // A Mode 2 BIN/CUE, as a video or mixed-mode CD is stored.
     write(dir.path(), "v.bin", &sectors(&iso, Form::Mode2, false));
-    let d = open_any(&write(dir.path(), "v.cue", b"FILE \"v.bin\" BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:00\n"));
+    let d = open_any(&write(
+        dir.path(),
+        "v.cue",
+        b"FILE \"v.bin\" BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:00\n",
+    ));
     assert_eq!(read_hello(d, 1), b"hello", "Mode 2 BIN/CUE");
     // An Alcohol DVD: one 2048-byte track and no extra block; the session's end gives its length.
     write(dir.path(), "dvd.mdf", &iso);
@@ -345,7 +399,15 @@ fn a_file_system_reads_from_inside_any_image() {
     let desc = mds(
         0x10,
         n,
-        &[MdsTrack { mode: 0x02, point: 1, stored: U as u16, sub: false, start: 0, offset: 0, extra: None }],
+        &[MdsTrack {
+            mode: 0x02,
+            point: 1,
+            stored: U as u16,
+            sub: false,
+            start: 0,
+            offset: 0,
+            extra: None,
+        }],
     );
     let d = open_any(&write(dir.path(), "dvd.mds", &desc));
     assert_eq!(d.tracks[0].end, i64::from(n));
@@ -388,7 +450,11 @@ impl ReadAt for Huge {
 impl Fs for HugeFs {
     fn stat(&self, path: &Path) -> io::Result<Meta> {
         if path == self.name {
-            return Ok(Meta { is_file: true, len: (HUGE_SECTORS * U as i64) as u64, ..Meta::default() });
+            return Ok(Meta {
+                is_file: true,
+                len: (HUGE_SECTORS * U as i64) as u64,
+                ..Meta::default()
+            });
         }
         StdFs.stat(path)
     }
@@ -415,8 +481,14 @@ impl Fs for HugeFs {
 #[test]
 fn a_data_track_far_longer_than_a_cd_is_read_to_its_end() {
     let dir = tempfile::tempdir().unwrap();
-    let fs = Arc::new(HugeFs { name: dir.path().join("dvd.bin") });
-    let cue = write(dir.path(), "dvd.cue", b"FILE \"dvd.bin\" BINARY\nTRACK 01 MODE1/2048\nINDEX 01 00:00:00\n");
+    let fs = Arc::new(HugeFs {
+        name: dir.path().join("dvd.bin"),
+    });
+    let cue = write(
+        dir.path(),
+        "dvd.cue",
+        b"FILE \"dvd.bin\" BINARY\nTRACK 01 MODE1/2048\nINDEX 01 00:00:00\n",
+    );
     let d = Disc::open(fs, &cue).unwrap();
     assert!(HUGE_SECTORS > MAX_SECTORS);
     assert_eq!(d.tracks[0].end, HUGE_SECTORS);

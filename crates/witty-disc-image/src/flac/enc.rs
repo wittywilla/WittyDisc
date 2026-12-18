@@ -38,7 +38,11 @@ fn read_samples(pcm: &dyn PcmSource, p: &mut [u8], off: i64) -> io::Result<()> {
 
 /// Writes the samples from start_sample on as a FLAC file. It stops at the first write error,
 /// which is how a listener leaving ends it.
-pub(crate) fn write_flac(pcm: &dyn PcmSource, w: &mut dyn io::Write, start_sample: i64) -> io::Result<()> {
+pub(crate) fn write_flac(
+    pcm: &dyn PcmSource,
+    w: &mut dyn io::Write,
+    start_sample: i64,
+) -> io::Result<()> {
     let all = pcm.total_samples();
     let start_sample = start_sample.min(all).max(0);
     let total = all - start_sample;
@@ -50,7 +54,8 @@ pub(crate) fn write_flac(pcm: &dyn PcmSource, w: &mut dyn io::Write, start_sampl
     head[10..12].copy_from_slice(&(FLAC_BLOCK as u16).to_be_bytes());
     // 20 bits of rate, 3 of channels-1, 5 of bits-1, 36 of samples; frame sizes and the checksum
     // stay zero, which means "not known".
-    let v = (SAMPLE_RATE as u64) << 44 | 1u64 << 41 | 15u64 << 36 | (total as u64 & ((1 << 36) - 1));
+    let v =
+        (SAMPLE_RATE as u64) << 44 | 1u64 << 41 | 15u64 << 36 | (total as u64 & ((1 << 36) - 1));
     head[18..26].copy_from_slice(&v.to_be_bytes());
     w.write_all(&head)?;
     let mut e = FlacEncoder::new();
@@ -86,7 +91,10 @@ impl FlacEncoder {
             m: vec![0; FLAC_BLOCK],
             s: vec![0; FLAC_BLOCK],
             res: vec![0; FLAC_BLOCK],
-            bits: BitWriter { b: Vec::with_capacity(FLAC_BLOCK * SAMPLE_BYTES as usize + 64), ..BitWriter::default() },
+            bits: BitWriter {
+                b: Vec::with_capacity(FLAC_BLOCK * SAMPLE_BYTES as usize + 64),
+                ..BitWriter::default()
+            },
         }
     }
 
@@ -106,7 +114,8 @@ impl FlacEncoder {
         let (mc, mo) = fixed_cost(&self.m[..n]);
         let (sc, so) = fixed_cost(&self.s[..n]);
         // Channel assignment: which two of the four are cheapest.
-        let (mut assign, mut a, mut ao, mut ab, mut b, mut bo, mut bb) = (1u64, &self.l, lo, 16u32, &self.r, ro, 16u32);
+        let (mut assign, mut a, mut ao, mut ab, mut b, mut bo, mut bb) =
+            (1u64, &self.l, lo, 16u32, &self.r, ro, 16u32);
         let mut best = lc + rc;
         if lc + sc < best {
             best = lc + sc;

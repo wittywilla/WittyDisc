@@ -59,7 +59,14 @@ impl Disc {
                 charset = 0x80; // a double-byte pack
                 continue;
             }
-            streams.entry(kind).or_insert_with(|| PackStream { start: track, text: Vec::new() }).text.extend_from_slice(&p[4..16]);
+            streams
+                .entry(kind)
+                .or_insert_with(|| PackStream {
+                    start: track,
+                    text: Vec::new(),
+                })
+                .text
+                .extend_from_slice(&p[4..16]);
         }
         if good == 0 {
             return 0;
@@ -80,7 +87,9 @@ impl Disc {
             (0x85, |t| &mut t.message),
         ];
         for (kind, pick) in fields {
-            let Some(s) = streams.get(&kind) else { continue };
+            let Some(s) = streams.get(&kind) else {
+                continue;
+            };
             let mut n = s.start;
             let mut prev = String::new();
             for part in s.text.split(|&c| c == 0) {
@@ -89,7 +98,11 @@ impl Disc {
                     v = prev.clone(); // "the same as the one before"
                 }
                 prev = v.clone();
-                let t = if n == 0 { Some(&mut self.text) } else { self.track_mut(n).map(|tr| &mut tr.text) };
+                let t = if n == 0 {
+                    Some(&mut self.text)
+                } else {
+                    self.track_mut(n).map(|tr| &mut tr.text)
+                };
                 if let Some(t) = t
                     && !v.is_empty()
                 {
@@ -142,7 +155,11 @@ pub(crate) fn crc_ccitt(b: &[u8]) -> u16 {
     for &c in b {
         crc ^= u16::from(c) << 8;
         for _ in 0..8 {
-            crc = if crc & 0x8000 != 0 { (crc << 1) ^ 0x1021 } else { crc << 1 };
+            crc = if crc & 0x8000 != 0 {
+                (crc << 1) ^ 0x1021
+            } else {
+                crc << 1
+            };
         }
     }
     crc
@@ -155,7 +172,10 @@ fn latin1(b: &[u8]) -> String {
 
 /// Control characters dropped, space trimmed.
 pub(crate) fn printable(s: &str) -> String {
-    s.trim().chars().filter(|&r| r >= '\u{20}' && r != '\u{7f}').collect()
+    s.trim()
+        .chars()
+        .filter(|&r| r >= '\u{20}' && r != '\u{7f}')
+        .collect()
 }
 
 /// A sheet's bytes as text: a byte-order mark is believed, then valid UTF-8, and anything else is
@@ -173,7 +193,15 @@ pub(crate) fn sheet_text(b: &[u8]) -> String {
     if let Ok(s) = std::str::from_utf8(b) {
         return s.to_string();
     }
-    b.iter().map(|&c| if (0x80..0xa0).contains(&c) { CP1252[usize::from(c - 0x80)] } else { char::from(c) }).collect()
+    b.iter()
+        .map(|&c| {
+            if (0x80..0xa0).contains(&c) {
+                CP1252[usize::from(c - 0x80)]
+            } else {
+                char::from(c)
+            }
+        })
+        .collect()
 }
 
 /// UTF-16 text, with lone surrogates shown as U+FFFD.
@@ -181,7 +209,11 @@ fn utf16_text(b: &[u8], big: bool) -> String {
     let mut s = String::with_capacity(b.len() / 2);
     let mut hi = 0u32;
     for pair in b.chunks_exact(2) {
-        let mut v = if big { u32::from(u16::from_be_bytes([pair[0], pair[1]])) } else { u32::from(u16::from_le_bytes([pair[0], pair[1]])) };
+        let mut v = if big {
+            u32::from(u16::from_be_bytes([pair[0], pair[1]]))
+        } else {
+            u32::from(u16::from_le_bytes([pair[0], pair[1]]))
+        };
         if (0xd800..0xdc00).contains(&v) {
             hi = v;
             continue;
@@ -198,6 +230,7 @@ fn utf16_text(b: &[u8], big: bool) -> String {
 
 /// Windows-1252's characters for 0x80 to 0x9f.
 const CP1252: [char; 32] = [
-    '€', '\u{fffd}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{fffd}', 'Ž', '\u{fffd}', '\u{fffd}', '‘', '’', '“', '”',
-    '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{fffd}', 'ž', 'Ÿ',
+    '€', '\u{fffd}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{fffd}', 'Ž',
+    '\u{fffd}', '\u{fffd}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{fffd}',
+    'ž', 'Ÿ',
 ];

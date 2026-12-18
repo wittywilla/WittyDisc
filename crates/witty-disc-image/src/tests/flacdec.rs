@@ -32,7 +32,9 @@ struct Rng(u64);
 
 impl Rng {
     fn new(a: u64, b: u64) -> Self {
-        Rng(a.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ b.wrapping_mul(0xbf58_476d_1ce4_e5b9) ^ 0x1234_5678_9abc_def1)
+        Rng(a.wrapping_mul(0x9e37_79b9_7f4a_7c15)
+            ^ b.wrapping_mul(0xbf58_476d_1ce4_e5b9)
+            ^ 0x1234_5678_9abc_def1)
     }
 
     fn next(&mut self) -> u64 {
@@ -77,7 +79,8 @@ fn flac_tone(start: i64, sectors: usize, freq: f64) -> Vec<u8> {
     let mut out = vec![0u8; sectors * SECTOR];
     for i in 0..sectors * SECTOR_S {
         let at = (start + i as i64) as f64 / SAMPLE_RATE as f64;
-        let l = (9000.0 * (2.0 * PI * freq * at).sin() + 3000.0 * (2.0 * PI * freq * 2.5 * at).sin()) as i16;
+        let l = (9000.0 * (2.0 * PI * freq * at).sin()
+            + 3000.0 * (2.0 * PI * freq * 2.5 * at).sin()) as i16;
         let r = (9000.0 * (2.0 * PI * freq * at).cos()) as i16;
         out[i * 4..i * 4 + 2].copy_from_slice(&l.to_le_bytes());
         out[i * 4 + 2..i * 4 + 4].copy_from_slice(&r.to_le_bytes());
@@ -145,7 +148,10 @@ fn flac_round_trip() {
     let pcm = flac_tone(0, 900, 440.0);
     let (r, n) = open_flac_bytes(&flac_of(&pcm, 0));
     assert_eq!(n, pcm.len() as i64, "length");
-    assert!(read_all(&*r, n) == pcm, "the decoded samples differ from what was encoded");
+    assert!(
+        read_all(&*r, n) == pcm,
+        "the decoded samples differ from what was encoded"
+    );
     // Every kind of range, in an order that keeps it seeking.
     let mut rnd = Rng::new(3, 4);
     for _ in 0..500 {
@@ -153,7 +159,10 @@ fn flac_round_trip() {
         let size = (rnd.below(30000) + 1).min(n - off);
         let mut b = vec![0u8; size as usize];
         r.read_at(&mut b, off as u64).unwrap();
-        assert!(b == pcm[off as usize..(off + size) as usize], "range {off}+{size} differs");
+        assert!(
+            b == pcm[off as usize..(off + size) as usize],
+            "range {off}+{size} differs"
+        );
     }
     // A short read at the end says so, and past it there is nothing.
     let mut b = [0u8; 10];
@@ -168,7 +177,10 @@ fn flac_program_starting_part_way() {
     let (r, n) = open_flac_bytes(&flac_of(&pcm, START as i64));
     let want = &pcm[START * SB..];
     assert_eq!(n, want.len() as i64, "length");
-    assert!(read_all(&*r, n) == want, "a stream started part way differs");
+    assert!(
+        read_all(&*r, n) == want,
+        "a stream started part way differs"
+    );
 }
 
 #[test]
@@ -176,11 +188,24 @@ fn flac_lengths_around_a_block() {
     // One sample, one block, a block and a bit: the last frame is the short one, and a frame
     // this short has too few samples to predict.
     let whole = flac_tone(0, 40, 440.0);
-    for samples in [1, 2, 4, 5, 16, FLAC_BLOCK - 1, FLAC_BLOCK, FLAC_BLOCK + 1, FLAC_BLOCK * 2 + 3] {
+    for samples in [
+        1,
+        2,
+        4,
+        5,
+        16,
+        FLAC_BLOCK - 1,
+        FLAC_BLOCK,
+        FLAC_BLOCK + 1,
+        FLAC_BLOCK * 2 + 3,
+    ] {
         let pcm = &whole[..samples * SB];
         let out = flac_of(pcm, 0);
         let (r, n) = open_flac_bytes(&out);
-        assert!(n == pcm.len() as i64 && read_all(&*r, n) == pcm, "{samples} samples came back wrong ({n} bytes)");
+        assert!(
+            n == pcm.len() as i64 && read_all(&*r, n) == pcm,
+            "{samples} samples came back wrong ({n} bytes)"
+        );
     }
 }
 
@@ -207,14 +232,28 @@ FILE \"Album.flac\" WAVE
     let want = [(0, 0, 450), (450, 600, 1125), (1125, 1125, 1500)];
     for (i, w) in want.iter().enumerate() {
         let tr = &d.tracks[i];
-        assert!((tr.pregap, tr.start, tr.end) == *w, "track {} = ({}, {}, {}), want {:?}", i + 1, tr.pregap, tr.start, tr.end, w);
+        assert!(
+            (tr.pregap, tr.start, tr.end) == *w,
+            "track {} = ({}, {}, {}), want {:?}",
+            i + 1,
+            tr.pregap,
+            tr.start,
+            tr.end,
+            w
+        );
     }
     assert!(d.warnings.is_empty(), "warnings: {:?}", d.warnings);
     let s = Stream::new(d.clone(), None, 1, false).unwrap();
-    assert!(read_stream(&s, s.size()) == pcm, "the stream differs from the samples that went into the FLAC file");
+    assert!(
+        read_stream(&s, s.size()) == pcm,
+        "the stream differs from the samples that went into the FLAC file"
+    );
     // A track chosen on its own starts on the right sample.
     let s2 = Stream::new(d.clone(), Some(&[3]), 1, false).unwrap();
-    assert!(read_stream(&s2, s2.size()) == pcm[1125 * SECTOR..], "track 3 on its own differs");
+    assert!(
+        read_stream(&s2, s2.size()) == pcm[1125 * SECTOR..],
+        "track 3 on its own differs"
+    );
 }
 
 /// One file for each track works the same, and joins without a seam.
@@ -230,8 +269,15 @@ fn flac_cue_one_file_each_track() {
         b"FILE \"1.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nFILE \"2.flac\" WAVE\nTRACK 02 AUDIO\nINDEX 01 00:00:00\n",
     );
     let (d, s) = open_stream(&cue);
-    assert!(d.tracks[1].start == 250 && d.tracks[1].end == 600, "track 2 = {:?}", d.tracks[1]);
-    assert!(read_stream(&s, s.size()) == pcm, "the two files don't join up");
+    assert!(
+        d.tracks[1].start == 250 && d.tracks[1].end == 600,
+        "track 2 = {:?}",
+        d.tracks[1]
+    );
+    assert!(
+        read_stream(&s, s.size()) == pcm,
+        "the two files don't join up"
+    );
 }
 
 #[test]
@@ -255,7 +301,11 @@ fn flac_refuses_what_is_not_cd_audio() {
     }
     let junks: [&[u8]; 5] = [b"", b"fLaC", b"not a flac file at all", &b[..50], &b[..42]];
     for junk in junks {
-        assert!(new_flac_source(Arc::new(junk.to_vec()), junk.len() as i64).is_err(), "{} bytes of junk opened", junk.len());
+        assert!(
+            new_flac_source(Arc::new(junk.to_vec()), junk.len() as i64).is_err(),
+            "{} bytes of junk opened",
+            junk.len()
+        );
     }
 }
 
@@ -265,7 +315,8 @@ fn frame_starts(b: &[u8]) -> Vec<usize> {
     let mut out = Vec::new();
     let mut at = 42;
     while at < b.len() {
-        let (_, n) = decode_flac_frame(&b[at..], &mut sc).unwrap_or_else(|e| panic!("frame at {at}: {e:?}"));
+        let (_, n) =
+            decode_flac_frame(&b[at..], &mut sc).unwrap_or_else(|e| panic!("frame at {at}: {e:?}"));
         out.push(at);
         at += n;
     }
@@ -280,13 +331,19 @@ fn check_damaged(pcm: &[u8], name: &str, bad: &[u8], lost: &[usize]) {
     for &f in lost {
         want[f * FLAC_BLOCK * SB..(f + 1) * FLAC_BLOCK * SB].fill(0);
     }
-    assert!(got == want, "{name}: anything but the damaged frames should be exact, and they should be silent");
+    assert!(
+        got == want,
+        "{name}: anything but the damaged frames should be exact, and they should be silent"
+    );
     // Reading from just after the damage, with nothing to go on, is the same.
     let (r, _) = open_flac_bytes(bad);
     let at = (lost[lost.len() - 1] + 1) * FLAC_BLOCK * SB;
     let mut part = vec![0u8; 5000];
     r.read_at(&mut part, at as u64).unwrap();
-    assert!(part == want[at..at + 5000], "{name}: seeking past the damage differs");
+    assert!(
+        part == want[at..at + 5000],
+        "{name}: seeking past the damage differs"
+    );
 }
 
 #[test]
@@ -306,7 +363,12 @@ fn flac_damaged_frame_is_silence() {
     check_damaged(&pcm, "two damaged frames together", &two, &[3, 4]);
     let mut wiped = clean.clone();
     wiped[starts[7]..starts[8] + 40].fill(0);
-    check_damaged(&pcm, "a wiped frame and the start of the next", &wiped, &[7, 8]);
+    check_damaged(
+        &pcm,
+        "a wiped frame and the start of the next",
+        &wiped,
+        &[7, 8],
+    );
 }
 
 #[test]
@@ -321,7 +383,10 @@ fn flac_cut_short() {
         "length {n}: a file cut short should be as long as what is left"
     );
     let got = read_all(&*r, n);
-    assert!(got[..20 * FLAC_BLOCK * SB] == pcm[..20 * FLAC_BLOCK * SB], "what is left differs");
+    assert!(
+        got[..20 * FLAC_BLOCK * SB] == pcm[..20 * FLAC_BLOCK * SB],
+        "what is left differs"
+    );
 }
 
 /// With no length in STREAMINFO, as a stream written to a pipe has, it is found.
@@ -332,7 +397,11 @@ fn flac_unknown_length() {
     let v = u64::from_be_bytes(b[18..26].try_into().unwrap());
     b[18..26].copy_from_slice(&(v & !((1u64 << 36) - 1)).to_be_bytes());
     let (r, n) = open_flac_bytes(&b);
-    assert!(n == pcm.len() as i64 && read_all(&*r, n) == pcm, "length {n}, want {}, or the samples differ", pcm.len());
+    assert!(
+        n == pcm.len() as i64 && read_all(&*r, n) == pcm,
+        "length {n}, want {}, or the samples differ",
+        pcm.len()
+    );
 }
 
 /// Adds a seek table to one of our streams, which has none.
@@ -383,7 +452,10 @@ fn flac_seek_table() {
             let size = (rnd.below(20000) + 1).min(n - off);
             let mut got = vec![0u8; size as usize];
             r.read_at(&mut got, off as u64).unwrap();
-            assert!(got == pcm[off as usize..(off + size) as usize], "{name} seek table: range {off}+{size} differs");
+            assert!(
+                got == pcm[off as usize..(off + size) as usize],
+                "{name} seek table: range {off}+{size} differs"
+            );
         }
     }
 }
@@ -408,7 +480,10 @@ fn flac_seek_reads_little() {
     let pcm = flac_tone(0, 20000, 440.0); // over four minutes
     let b = flac_of(&pcm, 0);
     let bytes = Arc::new(AtomicI64::new(0));
-    let c = CountingReader { r: b.clone(), bytes: bytes.clone() };
+    let c = CountingReader {
+        r: b.clone(),
+        bytes: bytes.clone(),
+    };
     let (src, n) = open_flac(Arc::new(c), b.len() as i64).unwrap();
     let opened = bytes.load(Ordering::SeqCst);
     assert!(opened <= 1 << 20, "opening read {opened} bytes");
@@ -418,11 +493,18 @@ fn flac_seek_reads_little() {
     for _ in 0..SEEKS {
         let off = rnd.below(n - 4096);
         src.read_at(&mut got, off as u64).unwrap();
-        assert!(got == pcm[off as usize..off as usize + 4096], "seek to {off} differs");
+        assert!(
+            got == pcm[off as usize..off as usize + 4096],
+            "seek to {off} differs"
+        );
     }
     let per = (bytes.load(Ordering::SeqCst) - opened) / SEEKS;
     assert!(per <= 1 << 20, "each seek read {per} bytes on average");
-    assert!(src.points_len() <= 4096, "the index grew to {} entries", src.points_len());
+    assert!(
+        src.points_len() <= 4096,
+        "the index grew to {} entries",
+        src.points_len()
+    );
 }
 
 #[test]
@@ -593,7 +675,9 @@ impl FrameBuilder {
                 self.w.put(1, 5); // shift
                 self.w.put(3, 5);
                 self.w.put(31, 5); // -1 in 5 bits
-                let r: Vec<i32> = (ORDER..x.len()).map(|i| x[i] - ((3 * x[i - 1] - x[i - 2]) >> 1)).collect();
+                let r: Vec<i32> = (ORDER..x.len())
+                    .map(|i| x[i] - ((3 * x[i - 1] - x[i - 2]) >> 1))
+                    .collect();
                 self.w.put(0, 2);
                 self.w.put(0, 4);
                 self.w.put(8, 4);
@@ -612,7 +696,9 @@ impl FrameBuilder {
                 for _ in 0..ORDER - 1 {
                     self.w.put(0, 15);
                 }
-                let r: Vec<i32> = (ORDER..x.len()).map(|i| x[i] - ((((1i64 << 14) - 1) * i64::from(x[i - 1])) >> 14) as i32).collect();
+                let r: Vec<i32> = (ORDER..x.len())
+                    .map(|i| x[i] - ((((1i64 << 14) - 1) * i64::from(x[i - 1])) >> 14) as i32)
+                    .collect();
                 self.w.put(0, 2);
                 self.w.put(0, 4);
                 self.w.put(9, 4);
@@ -683,7 +769,20 @@ fn flac_every_kind_of_subframe() {
         }
     };
     let mut f = FrameBuilder::default();
-    for kind in ["verbatim", "fixed0", "fixed1", "fixed2", "fixed3", "fixed4", "rice2", "escape", "escape2", "partitions", "lpc", "lpc32"] {
+    for kind in [
+        "verbatim",
+        "fixed0",
+        "fixed1",
+        "fixed2",
+        "fixed3",
+        "fixed4",
+        "rice2",
+        "escape",
+        "escape2",
+        "partitions",
+        "lpc",
+        "lpc32",
+    ] {
         f.start(0, 10, 1, 0, BLOCKS); // 1024 by its code, left and right apart
         f.subframe(kind, &l, 16);
         f.subframe(kind, &r, 16);
@@ -744,8 +843,14 @@ fn flac_variable_block_sizes() {
         let n = sizes[i % sizes.len()].min(SAMPLES - at);
         let (mut l, mut r) = (vec![0i32; n], vec![0i32; n]);
         for j in 0..n {
-            l[j] = i32::from(i16::from_le_bytes([pcm[(at + j) * 4], pcm[(at + j) * 4 + 1]]));
-            r[j] = i32::from(i16::from_le_bytes([pcm[(at + j) * 4 + 2], pcm[(at + j) * 4 + 3]]));
+            l[j] = i32::from(i16::from_le_bytes([
+                pcm[(at + j) * 4],
+                pcm[(at + j) * 4 + 1],
+            ]));
+            r[j] = i32::from(i16::from_le_bytes([
+                pcm[(at + j) * 4 + 2],
+                pcm[(at + j) * 4 + 3],
+            ]));
         }
         f.start(1, 7, 1, at as u64, n);
         f.subframe("verbatim", &l, 16);
@@ -756,13 +861,19 @@ fn flac_variable_block_sizes() {
     }
     let (r, n) = open_flac_bytes(&out);
     assert_eq!(n, (SAMPLES * SB) as i64, "length");
-    assert!(read_all(&*r, n) == pcm, "variable-size frames came back wrong");
+    assert!(
+        read_all(&*r, n) == pcm,
+        "variable-size frames came back wrong"
+    );
     let mut rnd = Rng::new(13, 14);
     for _ in 0..200 {
         let off = rnd.below(n - 100);
         let mut got = vec![0u8; 100];
         r.read_at(&mut got, off as u64).unwrap();
-        assert!(got == pcm[off as usize..off as usize + 100], "offset {off} differs");
+        assert!(
+            got == pcm[off as usize..off as usize + 100],
+            "offset {off} differs"
+        );
     }
 }
 
@@ -772,7 +883,11 @@ fn flac_from_another_encoder() {
     let b = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/lpc.flac")).unwrap();
     let (r, n) = open_flac(Arc::new(b.clone()), b.len() as i64).unwrap();
     let want = int_tone(0, 40);
-    assert!(n == want.len() as i64 && read_all(&*r, n) == want, "length {n}, want {}, or the samples differ", want.len());
+    assert!(
+        n == want.len() as i64 && read_all(&*r, n) == want,
+        "length {n}, want {}, or the samples differ",
+        want.len()
+    );
     // It is only worth having if it does use a filter.
     let mut h = FlacHeader::default();
     let mut lpc = false;
@@ -790,7 +905,9 @@ fn flac_from_another_encoder() {
 /// The first of the folders on PATH that holds the program.
 fn find_program(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path).map(|d| d.join(name)).find(|p| p.is_file())
+    std::env::split_paths(&path)
+        .map(|d| d.join(name))
+        .find(|p| p.is_file())
 }
 
 #[test]
@@ -800,7 +917,10 @@ fn ffmpeg_decodes_our_flac() {
         return;
     };
     let pcm = int_tone(0, 400);
-    let cases = [("whole", flac_of(&pcm, 0), pcm.clone()), ("part", flac_of(&pcm, 12345), pcm[12345 * SB..].to_vec())];
+    let cases = [
+        ("whole", flac_of(&pcm, 0), pcm.clone()),
+        ("part", flac_of(&pcm, 12345), pcm[12345 * SB..].to_vec()),
+    ];
     for (name, flac, want) in cases {
         let dir = tempfile::tempdir().unwrap();
         let p = flac_write(dir.path(), "x.flac", &flac);
@@ -811,9 +931,22 @@ fn ffmpeg_decodes_our_flac() {
             .stdin(Stdio::null())
             .output()
             .unwrap();
-        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
-        assert!(out.stderr.is_empty(), "{name}: ffmpeg complained: {}", String::from_utf8_lossy(&out.stderr));
-        assert!(out.stdout == want, "{name}: ffmpeg read {} bytes, different from the {} that went in", out.stdout.len(), want.len());
+        assert!(
+            out.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            out.stderr.is_empty(),
+            "{name}: ffmpeg complained: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            out.stdout == want,
+            "{name}: ffmpeg read {} bytes, different from the {} that went in",
+            out.stdout.len(),
+            want.len()
+        );
     }
 }
 
@@ -833,18 +966,30 @@ fn flac_from_real_encoders() {
     let check = |name: &str, cmd: &mut Command, p: &Path| {
         let out = cmd.stdin(Stdio::null()).output().unwrap();
         if !out.status.success() {
-            panic!("{name}: {}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            panic!(
+                "{name}: {}\n{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
         }
         let b = std::fs::read(p).unwrap();
-        let (r, n) = open_flac(Arc::new(b.clone()), b.len() as i64).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert!(n == pcm.len() as i64 && read_all(&*r, n) == pcm, "{name}: length {n} of {}, or the samples differ", pcm.len());
+        let (r, n) = open_flac(Arc::new(b.clone()), b.len() as i64)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(
+            n == pcm.len() as i64 && read_all(&*r, n) == pcm,
+            "{name}: length {n} of {}, or the samples differ",
+            pcm.len()
+        );
         let (r, _) = open_flac(Arc::new(b.clone()), b.len() as i64).unwrap();
         let mut rnd = Rng::new(15, 16);
         let mut got = vec![0u8; 9000];
         for _ in 0..100 {
             let off = rnd.below(n - 9000);
             r.read_at(&mut got, off as u64).unwrap();
-            assert!(got == pcm[off as usize..off as usize + 9000], "{name}: a random read at {off} differs");
+            assert!(
+                got == pcm[off as usize..off as usize + 9000],
+                "{name}: a random read at {off} differs"
+            );
         }
     };
     if let Some(ffmpeg) = ffmpeg {
@@ -852,7 +997,16 @@ fn flac_from_real_encoders() {
             &["-compression_level", "0"],
             &["-compression_level", "5"],
             &["-compression_level", "12"],
-            &["-compression_level", "12", "-lpc_type", "cholesky", "-lpc_passes", "4", "-exact_rice_parameters", "1"],
+            &[
+                "-compression_level",
+                "12",
+                "-lpc_type",
+                "cholesky",
+                "-lpc_passes",
+                "4",
+                "-exact_rice_parameters",
+                "1",
+            ],
             &["-frame_size", "576", "-ch_mode", "indep"],
             &["-frame_size", "1152", "-ch_mode", "left_side"],
             &["-frame_size", "4608", "-ch_mode", "right_side"],
@@ -863,7 +1017,12 @@ fn flac_from_real_encoders() {
         for (i, opts) in all.iter().enumerate() {
             let p = dir.path().join(format!("f{i}.flac"));
             let mut cmd = Command::new(&ffmpeg);
-            cmd.args(["-y", "-v", "error", "-f", "s16le", "-ar", "44100", "-ac", "2", "-i"]).arg(&raw).args(*opts).arg(&p);
+            cmd.args([
+                "-y", "-v", "error", "-f", "s16le", "-ar", "44100", "-ac", "2", "-i",
+            ])
+            .arg(&raw)
+            .args(*opts)
+            .arg(&p);
             check(&format!("ffmpeg {opts:?}"), &mut cmd, &p);
         }
     }

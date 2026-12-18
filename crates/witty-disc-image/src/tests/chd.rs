@@ -62,7 +62,9 @@ pub(crate) fn chd_read_all(s: &Stream, n: i64) -> Vec<u8> {
 }
 
 pub(crate) fn chd_testdata(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata").join(name)
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("testdata")
+        .join(name)
 }
 
 /// A CHD with no compression, as a test can build without any tool: a header, frames, a map with
@@ -84,10 +86,26 @@ pub(crate) struct ChdImage {
 impl ChdImage {
     pub(crate) fn build(&self) -> Vec<u8> {
         let version = if self.version == 0 { 5 } else { self.version };
-        let hunk = if self.hunk == 0 { CHD_FRAME_BYTES as u32 * 8 } else { self.hunk };
-        let unit = if self.unit == 0 { CHD_FRAME_BYTES as u32 } else { self.unit };
-        let logical = if self.logical == 0 { self.frames.len() as u64 } else { self.logical };
-        let meta_tag = if self.meta_tag.is_empty() { "CHT2" } else { self.meta_tag };
+        let hunk = if self.hunk == 0 {
+            CHD_FRAME_BYTES as u32 * 8
+        } else {
+            self.hunk
+        };
+        let unit = if self.unit == 0 {
+            CHD_FRAME_BYTES as u32
+        } else {
+            self.unit
+        };
+        let logical = if self.logical == 0 {
+            self.frames.len() as u64
+        } else {
+            self.logical
+        };
+        let meta_tag = if self.meta_tag.is_empty() {
+            "CHT2"
+        } else {
+            self.meta_tag
+        };
         let hunks = self.frames.len().div_ceil(hunk as usize);
         let mut out = vec![0u8; CHD_HEADER_BYTES];
         out[..8].copy_from_slice(b"MComprHD");
@@ -103,7 +121,11 @@ impl ChdImage {
         let at = out.len() as u64; // the metadata comes next
         out[48..56].copy_from_slice(&at.to_be_bytes());
         for (i, m) in self.meta.iter().enumerate() {
-            let next = if i + 1 < self.meta.len() { out.len() as u64 + 16 + m.len() as u64 + 1 } else { 0 };
+            let next = if i + 1 < self.meta.len() {
+                out.len() as u64 + 16 + m.len() as u64 + 1
+            } else {
+                0
+            };
             let mut h = [0u8; 16];
             h[..4].copy_from_slice(meta_tag.as_bytes());
             h[4..8].copy_from_slice(&((m.len() as u32 + 1) | 1 << 24).to_be_bytes());
@@ -152,8 +174,17 @@ pub(crate) fn frames_of(pcm: &[u8]) -> Vec<u8> {
     out
 }
 
-pub(crate) fn track_line(n: i64, kind: &str, frames: i64, pregap: i64, pgtype: &str, postgap: i64) -> String {
-    format!("TRACK:{n} TYPE:{kind} SUBTYPE:NONE FRAMES:{frames} PREGAP:{pregap} PGTYPE:{pgtype} PGSUB:NONE POSTGAP:{postgap}")
+pub(crate) fn track_line(
+    n: i64,
+    kind: &str,
+    frames: i64,
+    pregap: i64,
+    pgtype: &str,
+    postgap: i64,
+) -> String {
+    format!(
+        "TRACK:{n} TYPE:{kind} SUBTYPE:NONE FRAMES:{frames} PREGAP:{pregap} PGTYPE:{pgtype} PGSUB:NONE POSTGAP:{postgap}"
+    )
 }
 
 pub(crate) fn chd_open_stream(path: &Path) -> (Arc<Disc>, Stream) {
@@ -181,15 +212,28 @@ fn chd_hand_built() {
     };
     let dir = tempfile::tempdir().unwrap();
     let (d, s) = chd_open_stream(&chd_write(dir.path(), "Hand Built.chd", &img.build()));
-    assert!(d.format == "chd" && d.text.title == "Hand Built", "disc = {d:?}");
+    assert!(
+        d.format == "chd" && d.text.title == "Hand Built",
+        "disc = {d:?}"
+    );
     let want = [(0, 0, 103), (103, 153, 303)];
     assert_eq!(d.tracks.len(), want.len(), "tracks = {:?}", d.tracks);
     for (i, w) in want.iter().enumerate() {
         let tr = &d.tracks[i];
-        assert!(tr.pregap == w.0 && tr.start == w.1 && tr.end == w.2 && tr.audio, "track {} = {tr:?}, want {w:?}", i + 1);
+        assert!(
+            tr.pregap == w.0 && tr.start == w.1 && tr.end == w.2 && tr.audio,
+            "track {} = {tr:?}, want {w:?}",
+            i + 1
+        );
     }
-    assert!(chd_read_all(&s, s.size()) == both(&one, &two), "the stream differs from what went in, past the padding");
-    assert!(!chd_has_warning(&d, "byte-order"), "CHD's byte order is a fact of the format and shouldn't be questioned");
+    assert!(
+        chd_read_all(&s, s.size()) == both(&one, &two),
+        "the stream differs from what went in, past the padding"
+    );
+    assert!(
+        !chd_has_warning(&d, "byte-order"),
+        "CHD's byte order is a fact of the format and shouldn't be questioned"
+    );
 }
 
 /// A pregap that isn't stored is silence, and takes up no room in the file.
@@ -199,17 +243,30 @@ fn chd_pregap_not_stored() {
     let audio = chd_tone(0, 100);
     let img = ChdImage {
         frames: both(&frames_of(&data), &frames_of(&audio)),
-        meta: vec![track_line(1, "MODE1_RAW", 16, 0, "NONE", 0), track_line(2, "AUDIO", 100, 150, "AUDIO", 30)],
+        meta: vec![
+            track_line(1, "MODE1_RAW", 16, 0, "NONE", 0),
+            track_line(2, "AUDIO", 100, 150, "AUDIO", 30),
+        ],
         ..Default::default()
     };
     let dir = tempfile::tempdir().unwrap();
     let (d, s) = chd_open_stream(&chd_write(dir.path(), "x.chd", &img.build()));
-    assert!(!d.tracks[0].audio && d.tracks[0].mode == "MODE1/2352" && chd_has_warning(&d, "data-track"), "track 1 = {:?}", d.tracks[0]);
+    assert!(
+        !d.tracks[0].audio && d.tracks[0].mode == "MODE1/2352" && chd_has_warning(&d, "data-track"),
+        "track 1 = {:?}",
+        d.tracks[0]
+    );
     let tr = &d.tracks[1];
-    assert!(tr.pregap == 16 && tr.start == 166 && tr.end == 296, "track 2 = {tr:?}");
+    assert!(
+        tr.pregap == 16 && tr.start == 166 && tr.end == 296,
+        "track 2 = {tr:?}"
+    );
     let mut want = vec![0u8; 280 * SECTORS];
     want[150 * SECTORS..150 * SECTORS + audio.len()].copy_from_slice(&audio);
-    assert!(chd_read_all(&s, s.size()) == want, "the stream should be silence, the audio, and silence");
+    assert!(
+        chd_read_all(&s, s.size()) == want,
+        "the stream should be silence, the audio, and silence"
+    );
 }
 
 #[test]
@@ -220,12 +277,22 @@ fn chd_refusals() {
     let cases: Vec<(&str, ChdImage, ErrorKind)> = vec![
         (
             "an old version",
-            ChdImage { version: 4, frames: audio.clone(), meta: vec![good.clone()], ..Default::default() },
+            ChdImage {
+                version: 4,
+                frames: audio.clone(),
+                meta: vec![good.clone()],
+                ..Default::default()
+            },
             ErrorKind::Unsupported,
         ),
         (
             "a hard disk",
-            ChdImage { frames: audio.clone(), meta: vec!["CYLS:1,HEADS:1,SECS:1,BPS:512".into()], meta_tag: "GDDD", ..Default::default() },
+            ChdImage {
+                frames: audio.clone(),
+                meta: vec!["CYLS:1,HEADS:1,SECS:1,BPS:512".into()],
+                meta_tag: "GDDD",
+                ..Default::default()
+            },
             ErrorKind::NotCd,
         ),
         (
@@ -240,22 +307,42 @@ fn chd_refusals() {
         ),
         (
             "only data",
-            ChdImage { frames: audio.clone(), meta: vec![track_line(1, "MODE1_RAW", 16, 0, "NONE", 0)], ..Default::default() },
+            ChdImage {
+                frames: audio.clone(),
+                meta: vec![track_line(1, "MODE1_RAW", 16, 0, "NONE", 0)],
+                ..Default::default()
+            },
             ErrorKind::NoAudio,
         ),
         (
             "too large for any CD",
-            ChdImage { logical: 2 << 30, frames: audio.clone(), meta: vec![good.clone()], ..Default::default() },
+            ChdImage {
+                logical: 2 << 30,
+                frames: audio.clone(),
+                meta: vec![good.clone()],
+                ..Default::default()
+            },
             ErrorKind::NotCd,
         ),
         (
             "a giant hunk",
-            ChdImage { hunk: frame * 4096, frames: audio.clone(), meta: vec![good.clone()], ..Default::default() },
+            ChdImage {
+                hunk: frame * 4096,
+                frames: audio.clone(),
+                meta: vec![good.clone()],
+                ..Default::default()
+            },
             ErrorKind::NotCd,
         ),
         (
             "the wrong frame size",
-            ChdImage { hunk: 4096, unit: 512, frames: audio.clone(), meta: vec![good.clone()], ..Default::default() },
+            ChdImage {
+                hunk: 4096,
+                unit: 512,
+                frames: audio.clone(),
+                meta: vec![good.clone()],
+                ..Default::default()
+            },
             ErrorKind::NotCd,
         ),
     ];
@@ -270,14 +357,22 @@ fn chd_refusals() {
     for junk in [Vec::new(), b"MComprHD".to_vec(), b"x".repeat(200)] {
         let dir = tempfile::tempdir().unwrap();
         let r = Disc::open(Arc::new(StdFs), &chd_write(dir.path(), "x.chd", &junk));
-        assert!(matches!(&r, Err(e) if e.is(ErrorKind::NotCd)), "junk: err = {:?}", r.err());
+        assert!(
+            matches!(&r, Err(e) if e.is(ErrorKind::NotCd)),
+            "junk: err = {:?}",
+            r.err()
+        );
     }
 }
 
 /// An image that is only the changes from another one can't be played by itself.
 #[test]
 fn chd_with_parent_is_refused() {
-    let img = ChdImage { frames: frames_of(&chd_tone(0, 16)), meta: vec![track_line(1, "AUDIO", 16, 0, "NONE", 0)], ..Default::default() };
+    let img = ChdImage {
+        frames: frames_of(&chd_tone(0, 16)),
+        meta: vec![track_line(1, "AUDIO", 16, 0, "NONE", 0)],
+        ..Default::default()
+    };
     let mut b = img.build();
     // A hunk never written comes from the parent in an image that has one.
     let map_at = u64::from_be_bytes(b[40..48].try_into().unwrap()) as usize;
@@ -288,21 +383,36 @@ fn chd_with_parent_is_refused() {
     }
     b[104] = 1;
     let r = Disc::open(Arc::new(StdFs), &chd_write(dir.path(), "child.chd", &b));
-    assert!(matches!(&r, Err(e) if e.is(ErrorKind::Unsupported)), "err = {:?}", r.err());
+    assert!(
+        matches!(&r, Err(e) if e.is(ErrorKind::Unsupported)),
+        "err = {:?}",
+        r.err()
+    );
 }
 
 /// The map claims a place well past the end of the file: that hunk is silence.
 #[test]
 fn chd_hunk_past_the_end() {
     let audio = chd_tone(0, 160);
-    let img =
-        ChdImage { frames: frames_of(&audio), bad_map: true, meta: vec![track_line(1, "AUDIO", 160, 0, "NONE", 0)], ..Default::default() };
+    let img = ChdImage {
+        frames: frames_of(&audio),
+        bad_map: true,
+        meta: vec![track_line(1, "AUDIO", 160, 0, "NONE", 0)],
+        ..Default::default()
+    };
     let dir = tempfile::tempdir().unwrap();
     let (d, s) = chd_open_stream(&chd_write(dir.path(), "x.chd", &img.build()));
-    assert!(chd_has_warning(&d, "truncated"), "warnings = {:?}", d.warnings);
+    assert!(
+        chd_has_warning(&d, "truncated"),
+        "warnings = {:?}",
+        d.warnings
+    );
     let mut want = audio.clone();
     want[..8 * SECTORS].fill(0);
-    assert!(chd_read_all(&s, s.size()) == want, "only the hunk that isn't there should be silent");
+    assert!(
+        chd_read_all(&s, s.size()) == want,
+        "only the hunk that isn't there should be silent"
+    );
 }
 
 #[test]
@@ -320,16 +430,29 @@ fn chd_from_chdman() {
     for name in ["tones_cdlz.chd", "tones_cdzl.chd", "tones_cdfl.chd"] {
         let (d, s) = chd_open_stream(&chd_testdata(name));
         assert!(
-            d.tracks.len() == 2 && d.tracks[1].pregap == 10 && d.tracks[1].start == 14 && d.tracks[1].end == 24,
+            d.tracks.len() == 2
+                && d.tracks[1].pregap == 10
+                && d.tracks[1].start == 14
+                && d.tracks[1].end == 24,
             "{name}: tracks = {:?}",
             d.tracks
         );
-        assert!(chd_read_all(&s, s.size()) == want, "{name}: the stream differs from the tone that went in");
+        assert!(
+            chd_read_all(&s, s.size()) == want,
+            "{name}: the stream differs from the tone that went in"
+        );
     }
     let path = chd_testdata("mixed.chd");
     let (d, s) = chd_open_stream(&path);
-    assert!(d.tracks.len() == 2 && !d.tracks[0].audio && d.tracks[1].audio, "tracks = {:?}", d.tracks);
-    assert!(chd_read_all(&s, s.size()) == chd_tone(0, 12), "the audio after a data track differs");
+    assert!(
+        d.tracks.len() == 2 && !d.tracks[0].audio && d.tracks[1].audio,
+        "tracks = {:?}",
+        d.tracks
+    );
+    assert!(
+        chd_read_all(&s, s.size()) == chd_tone(0, 12),
+        "the audio after a data track differs"
+    );
     // It is only worth having if the bitmap really is in use.
     let src: Src = Arc::new(std::fs::File::open(&path).unwrap());
     let size = std::fs::metadata(&path).unwrap().len() as i64;
@@ -337,26 +460,48 @@ fn chd_from_chdman() {
     c.read_tracks().unwrap();
     c.read_map().unwrap();
     let mut head = [0u8; 1];
-    assert!(c.read_bytes_for_test(&mut head, c.entries[0].offset) && head[0] != 0, "the first hunk's bitmap is {head:x?}");
+    assert!(
+        c.read_bytes_for_test(&mut head, c.entries[0].offset) && head[0] != 0,
+        "the first hunk's bitmap is {head:x?}"
+    );
 }
 
 /// A CHD with the track list of a cue sheet must play exactly as the cue sheet does.
 pub(crate) fn compare_discs(chd: &Path, cue: &Path) {
     let (dc, sc) = chd_open_stream(chd);
     let (dq, sq) = chd_open_stream(cue);
-    assert_eq!(dc.tracks.len(), dq.tracks.len(), "{} tracks, the cue sheet has {}", dc.tracks.len(), dq.tracks.len());
+    assert_eq!(
+        dc.tracks.len(),
+        dq.tracks.len(),
+        "{} tracks, the cue sheet has {}",
+        dc.tracks.len(),
+        dq.tracks.len()
+    );
     for i in 0..dc.tracks.len() {
         let (a, b) = (&dc.tracks[i], &dq.tracks[i]);
         assert!(
-            a.number == b.number && a.audio == b.audio && a.pregap == b.pregap && a.start == b.start && a.end == b.end,
+            a.number == b.number
+                && a.audio == b.audio
+                && a.pregap == b.pregap
+                && a.start == b.start
+                && a.end == b.end,
             "track {}: {a:?}\nthe cue sheet says: {b:?}",
             i + 1
         );
     }
-    assert_eq!(sc.size(), sq.size(), "stream is {} bytes, the cue sheet's is {}", sc.size(), sq.size());
+    assert_eq!(
+        sc.size(),
+        sq.size(),
+        "stream is {} bytes, the cue sheet's is {}",
+        sc.size(),
+        sq.size()
+    );
     let (x, y) = (chd_read_all(&sc, sc.size()), chd_read_all(&sq, sq.size()));
     if let Some(i) = x.iter().zip(&y).position(|(a, b)| a != b) {
-        panic!("the streams first differ at byte {i}, sample {}", i / SAMPLE_BYTES as usize);
+        panic!(
+            "the streams first differ at byte {i}, sample {}",
+            i / SAMPLE_BYTES as usize
+        );
     }
 }
 
@@ -410,22 +555,34 @@ pub(crate) fn chdman_discs() -> Vec<ChdmanDisc> {
             name: "a file for each track",
             cue: "FILE \"x.bin\" BINARY\nTRACK 01 MODE1/2352\nINDEX 01 00:00:00\nFILE \"2.bin\" BINARY\nTRACK 02 AUDIO\nINDEX 00 00:00:00\nINDEX 01 00:02:00\nFILE \"3.bin\" BINARY\nTRACK 03 AUDIO\nINDEX 00 00:00:00\nINDEX 01 00:00:37\n",
             bin: data_sector(77),
-            more: vec![("2.bin", chd_tone(0, 321)), ("3.bin", chd_tone(321 * SECTOR_SAMPLES, 111))],
+            more: vec![
+                ("2.bin", chd_tone(0, 321)),
+                ("3.bin", chd_tone(321 * SECTOR_SAMPLES, 111)),
+            ],
         },
     ]
 }
 
 /// Where chdman is, if `WITTYCD_CHDMAN` names it.
 fn chdman() -> Option<String> {
-    std::env::var("WITTYCD_CHDMAN").ok().filter(|s| !s.is_empty())
+    std::env::var("WITTYCD_CHDMAN")
+        .ok()
+        .filter(|s| !s.is_empty())
 }
 
 fn run_chdman(chdman: &str, args: &[&str]) -> Result<(), String> {
-    let out = Command::new(chdman).args(args).output().map_err(|e| e.to_string())?;
+    let out = Command::new(chdman)
+        .args(args)
+        .output()
+        .map_err(|e| e.to_string())?;
     if out.status.success() {
         Ok(())
     } else {
-        Err(format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+        Err(format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ))
     }
 }
 
@@ -459,7 +616,10 @@ fn chdman_made_images() {
         let cue = chd_write(dir.path(), "x.cue", disc.cue.as_bytes());
         for opt in &options {
             let out = dir.path().join("x.chd");
-            let (cue_s, out_s) = (cue.to_string_lossy().into_owned(), out.to_string_lossy().into_owned());
+            let (cue_s, out_s) = (
+                cue.to_string_lossy().into_owned(),
+                out.to_string_lossy().into_owned(),
+            );
             let mut args = vec!["createcd", "-f", "-i", &cue_s, "-o", &out_s];
             args.extend(opt);
             if let Err(e) = run_chdman(&chdman, &args) {
@@ -476,14 +636,30 @@ fn chdman_zstd_is_refused() {
     let Some(chdman) = chdman() else { return };
     let dir = tempfile::tempdir().unwrap();
     chd_write(dir.path(), "x.bin", &chd_tone(0, 100));
-    let cue = chd_write(dir.path(), "x.cue", b"FILE \"x.bin\" BINARY\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n");
+    let cue = chd_write(
+        dir.path(),
+        "x.cue",
+        b"FILE \"x.bin\" BINARY\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n",
+    );
     let out = dir.path().join("x.chd");
-    let (cue_s, out_s) = (cue.to_string_lossy().into_owned(), out.to_string_lossy().into_owned());
-    if run_chdman(&chdman, &["createcd", "-f", "-i", &cue_s, "-o", &out_s, "-c", "cdzs"]).is_err() {
+    let (cue_s, out_s) = (
+        cue.to_string_lossy().into_owned(),
+        out.to_string_lossy().into_owned(),
+    );
+    if run_chdman(
+        &chdman,
+        &["createcd", "-f", "-i", &cue_s, "-o", &out_s, "-c", "cdzs"],
+    )
+    .is_err()
+    {
         return; // this chdman can't make one
     }
     let r = Disc::open(Arc::new(StdFs), &out);
-    assert!(matches!(&r, Err(e) if e.is(ErrorKind::Unsupported) && e.to_string().contains("cdzs")), "err = {:?}", r.err());
+    assert!(
+        matches!(&r, Err(e) if e.is(ErrorKind::Unsupported) && e.to_string().contains("cdzs")),
+        "err = {:?}",
+        r.err()
+    );
 }
 
 /// A karaoke disc's graphics travel in the subcode, which chdman keeps from a .toc.
@@ -508,9 +684,16 @@ fn chdman_graphics() {
         want.extend_from_slice(&sub);
     }
     chd_write(dir.path(), "k.bin", &bin);
-    let toc = chd_write(dir.path(), "k.toc", b"CD_DA\nTRACK AUDIO RW_RAW\nDATAFILE \"k.bin\" 00:01:25\n");
+    let toc = chd_write(
+        dir.path(),
+        "k.toc",
+        b"CD_DA\nTRACK AUDIO RW_RAW\nDATAFILE \"k.bin\" 00:01:25\n",
+    );
     let out = dir.path().join("k.chd");
-    let (toc_s, out_s) = (toc.to_string_lossy().into_owned(), out.to_string_lossy().into_owned());
+    let (toc_s, out_s) = (
+        toc.to_string_lossy().into_owned(),
+        out.to_string_lossy().into_owned(),
+    );
     if let Err(e) = run_chdman(&chdman, &["createcd", "-f", "-i", &toc_s, "-o", &out_s]) {
         panic!("chdman: {e}");
     }
@@ -518,7 +701,12 @@ fn chdman_graphics() {
     assert!(d.has_graphics, "no graphics found: {d:?}");
     let got = d.read_graphics(0, SECTORS_N as i64).unwrap();
     assert!(got == want, "the graphics differ");
-    assert_eq!(s.samples(), SECTORS_N as i64 * SECTOR_SAMPLES, "{} samples", s.samples());
+    assert_eq!(
+        s.samples(),
+        SECTORS_N as i64 * SECTOR_SAMPLES,
+        "{} samples",
+        s.samples()
+    );
 }
 
 /// Remakes what is in testdata: run with `WITTYCD_CHDMAN` and `WITTYCD_MAKE_FIXTURES` set, and
@@ -539,7 +727,11 @@ fn chdman_fixtures() {
     let s = |p: &Path| p.to_string_lossy().into_owned();
     for codec in ["cdlz", "cdzl", "cdfl"] {
         let out = s(&chd_testdata(&format!("tones_{codec}.chd")));
-        run_chdman(&chdman, &["createcd", "-f", "-i", &s(&cue), "-o", &out, "-c", codec]).unwrap();
+        run_chdman(
+            &chdman,
+            &["createcd", "-f", "-i", &s(&cue), "-o", &out, "-c", codec],
+        )
+        .unwrap();
     }
     // Sync and nothing else is a sector whose error correction checks out, so chdman marks it in
     // the hunk's bitmap. With only two of them, audio shares that hunk.
@@ -553,23 +745,64 @@ fn chdman_fixtures() {
         "m.cue",
         b"FILE \"m.bin\" BINARY\nTRACK 01 MODE1/2352\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:02\n",
     );
-    run_chdman(&chdman, &["createcd", "-f", "-i", &s(&mixed), "-o", &s(&chd_testdata("mixed.chd")), "-c", "cdlz"]).unwrap();
+    run_chdman(
+        &chdman,
+        &[
+            "createcd",
+            "-f",
+            "-i",
+            &s(&mixed),
+            "-o",
+            &s(&chd_testdata("mixed.chd")),
+            "-c",
+            "cdlz",
+        ],
+    )
+    .unwrap();
     let raw = chd_write(dir.path(), "lpc.raw", &chd_tone(0, 40));
     let flac = s(&chd_testdata("lpc.flac"));
     let out = Command::new("ffmpeg")
-        .args(["-y", "-v", "error", "-f", "s16le", "-ar", "44100", "-ac", "2", "-i", &s(&raw), "-compression_level", "12", &flac])
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "s16le",
+            "-ar",
+            "44100",
+            "-ac",
+            "2",
+            "-i",
+            &s(&raw),
+            "-compression_level",
+            "12",
+            &flac,
+        ])
         .output()
         .unwrap();
-    assert!(out.status.success(), "ffmpeg: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "ffmpeg: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
 fn huffman_refuses_nonsense() {
-    assert!(Huffman::new(&[1, 1, 1], 8).is_none(), "three codes of one bit can't exist");
-    assert!(Huffman::new(&[9], 8).is_none(), "a code longer than the limit");
+    assert!(
+        Huffman::new(&[1, 1, 1], 8).is_none(),
+        "three codes of one bit can't exist"
+    );
+    assert!(
+        Huffman::new(&[9], 8).is_none(),
+        "a code longer than the limit"
+    );
     // A code the table doesn't have is an error, not a loop.
     if let Some(h) = Huffman::new(&[2, 2], 8) {
-        assert!(h.decode(&mut FlacBits::new(&[0xff])).is_none(), "a code that doesn't exist was decoded");
+        assert!(
+            h.decode(&mut FlacBits::new(&[0xff])).is_none(),
+            "a code that doesn't exist was decoded"
+        );
     }
 }
 
@@ -578,7 +811,9 @@ fn huffman_refuses_nonsense() {
 pub(crate) const LZMA_VECTOR: &str = "003a1a08ce76c7e5e9d60734c3d10ebfce55e1aabde0d53fc90ddc5631300e113949adc0bc3f1c663c2c9e4ccd9a38a918ac069cd70d96b592a749c3672b627ee9b3defd309e2523fca21ac801a0070930043d3eba7c033bfcc7fb045f503c411612098406203ef9c45db87f271a0e5fbe92cc02e9de38e52a0e698088b2ba6c074f360504ea6d13fe012a2c5ca15be0d33e758988548a952d3ccd0796a149e3d0e84fd25860a683e23b7c1016d0b897f9a702806744c1503430c2daed5b81474f8a0911219b643450b4f41bc848dd13663d0cf4bac5a559562027f100403971f47828dd3e3b0015422329b588daf51ac54dd2138d4e52a39abc5f6fa165d59ba2f76619566a6f6cadb22d7a6cecda834e12c5c7d6a5d4da947e5d540aecefa32ff964e420974a25983fb16d25203cf8a3c6e99cdbefb385286fb571e44cbd967e1cfa900eb065bbd144f1923ff84fbf67b864070cba6ed5a153c44116b03507d5094c3a9936df12db83e1de36931159426a0af0052bfa304b4b12932cd0ff6be135e4685a70cd026809698205fb82303a4b0cd15ee5fcde4531fbc16447f7ba4c2fb104301be6fa1adadced4d9768af6186d08181d60339951f849bb79ef4ccea1bac92c365360d083a07dd251fb5a6b286a501554e44fc5798abc76262bc4008af326d32a6b3eae532d52e218444d80cdcda599cba5600b9db593221517304aa4bfffc582501";
 
 pub(crate) fn hex_decode(s: &str) -> Vec<u8> {
-    (0..s.len() / 2).map(|i| u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).unwrap()).collect()
+    (0..s.len() / 2)
+        .map(|i| u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).unwrap())
+        .collect()
 }
 
 #[test]
@@ -590,11 +825,18 @@ fn lzma_vector() {
     z.decode(&mut got, &src, 3, 0, 2).unwrap();
     assert!(got == want, "the output differs");
     // Used again it starts fresh.
-    assert!(z.decode(&mut got, &src, 3, 0, 2).is_ok() && got == want, "a second use differs");
+    assert!(
+        z.decode(&mut got, &src, 3, 0, 2).is_ok() && got == want,
+        "a second use differs"
+    );
     // Cut short or damaged: an error or wrong bytes, and nothing worse.
     for i in 0..src.len() {
         let r = z.decode(&mut got, &src[..i], 3, 0, 2);
-        assert!(!(r.is_ok() && i + 16 < src.len()), "cut to {i} of {} bytes and no error", src.len());
+        assert!(
+            !(r.is_ok() && i + 16 < src.len()),
+            "cut to {i} of {} bytes and no error",
+            src.len()
+        );
     }
     for i in 0..src.len() {
         let mut bad = src.clone();
@@ -602,7 +844,10 @@ fn lzma_vector() {
         let _ = z.decode(&mut got, &bad, 3, 0, 2);
     }
     for s in [[9, 0, 2], [3, 5, 2], [3, 0, 5]] {
-        assert!(z.decode(&mut got, &src, s[0], s[1], s[2]).is_err(), "settings {s:?} should be refused");
+        assert!(
+            z.decode(&mut got, &src, s[0], s[1], s[2]).is_err(),
+            "settings {s:?} should be refused"
+        );
     }
 }
 

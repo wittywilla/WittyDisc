@@ -39,18 +39,26 @@ impl Disc {
             return Err(Error::other("user data is read in whole 2048-byte sectors"));
         }
         for (lba, out) in (lba..).zip(buf.chunks_exact_mut(USER_DATA_BYTES)) {
-            let Some(track) = self.tracks.iter().find(|t| !t.audio && t.pregap <= lba && lba < t.end) else {
+            let Some(track) = self
+                .tracks
+                .iter()
+                .find(|t| !t.audio && t.pregap <= lba && lba < t.end)
+            else {
                 return Err(Error::other(format!("sector {lba} isn't in a data track")));
             };
             let Some(skip) = user_data_offset(&track.mode) else {
-                return Err(Error::other(format!("track {} ({}) holds no 2048-byte user data", track.number, track.mode)));
+                return Err(Error::other(format!(
+                    "track {} ({}) holds no 2048-byte user data",
+                    track.number, track.mode
+                )));
             };
             out.fill(0);
             if let Some(e) = self.extent_at(lba)
                 && let Some(src) = &e.src
             {
                 let at = e.offset + (lba - e.lba) * e.stride + skip;
-                let at = u64::try_from(at).map_err(|_| Error::other("a sector before the start of its file"))?;
+                let at = u64::try_from(at)
+                    .map_err(|_| Error::other("a sector before the start of its file"))?;
                 let mut got = 0;
                 while got < out.len() {
                     match src.read_at(&mut out[got..], at + got as u64) {
@@ -70,7 +78,11 @@ impl Disc {
     pub fn user_data(self: &Arc<Self>, track: i64) -> Option<UserData> {
         let t: &Track = self.tracks.iter().find(|t| t.number == track && !t.audio)?;
         user_data_offset(&t.mode)?;
-        Some(UserData { disc: self.clone(), first: t.start, sectors: t.end - t.start })
+        Some(UserData {
+            disc: self.clone(),
+            first: t.start,
+            sectors: t.end - t.start,
+        })
     }
 }
 
@@ -106,7 +118,9 @@ impl ReadAt for UserData {
         // Whole sectors only, at most 64 at a time: a reader asking for more gets the rest next.
         let count = (skip + want).div_ceil(USER_DATA_BYTES).min(64);
         let mut tmp = vec![0u8; count * USER_DATA_BYTES];
-        self.disc.read_user_data(self.first + sector, &mut tmp).map_err(io::Error::other)?;
+        self.disc
+            .read_user_data(self.first + sector, &mut tmp)
+            .map_err(io::Error::other)?;
         let n = want.min(tmp.len() - skip);
         buf[..n].copy_from_slice(&tmp[skip..skip + n]);
         Ok(n)

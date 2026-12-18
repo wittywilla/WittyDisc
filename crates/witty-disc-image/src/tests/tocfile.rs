@@ -7,7 +7,8 @@
 //! `hasWarning` and `makePacks`, behaving exactly as those do.
 
 use crate::{
-    Disc, Index, MAX_TRACKS, SECTOR_BYTES, SECTOR_SAMPLES, Stream, cdtext::crc_ccitt, error::ErrorKind, fs::StdFs, toc::MAX_TOC_PIECES,
+    Disc, Index, MAX_TRACKS, SECTOR_BYTES, SECTOR_SAMPLES, Stream, cdtext::crc_ccitt,
+    error::ErrorKind, fs::StdFs, toc::MAX_TOC_PIECES,
 };
 use std::{
     f64::consts::PI,
@@ -20,7 +21,8 @@ pub(crate) fn fmt_tone(start: i64, sectors: usize, freq: f64) -> Vec<u8> {
     let mut out = vec![0u8; sectors * SECTOR_BYTES as usize];
     for i in 0..sectors * SECTOR_SAMPLES as usize {
         let at = (start + i as i64) as f64 / 44100.0;
-        let l = (9000.0 * (2.0 * PI * freq * at).sin() + 3000.0 * (2.0 * PI * freq * 2.5 * at).sin()) as i16;
+        let l = (9000.0 * (2.0 * PI * freq * at).sin()
+            + 3000.0 * (2.0 * PI * freq * 2.5 * at).sin()) as i16;
         let r = (9000.0 * (2.0 * PI * freq * at).cos()) as i16;
         out[i * 4..i * 4 + 2].copy_from_slice(&l.to_le_bytes());
         out[i * 4 + 2..i * 4 + 4].copy_from_slice(&r.to_le_bytes());
@@ -168,7 +170,10 @@ fn open_toc_file() {
     let pcm = fmt_tone(0, 800, 440.0);
     fmt_write(dir.path(), "x.bin", &swapped(&pcm));
     let d = fmt_open(&fmt_write(dir.path(), "x.toc", TOC_SHEET.as_bytes())).unwrap();
-    assert!(d.format == "toc" && d.catalog == "1234567890123" && d.genre == "Test Tones", "disc = {d:?}");
+    assert!(
+        d.format == "toc" && d.catalog == "1234567890123" && d.genre == "Test Tones",
+        "disc = {d:?}"
+    );
     let want = crate::Text {
         title: "Test \"Quoted\" Pressing".into(),
         performer: "Café".into(),
@@ -190,13 +195,25 @@ fn open_toc_file() {
         "track 1 = {one:?}"
     );
     assert!(!two.copy_allowed && two.four_channel, "track 2 = {two:?}");
-    assert_eq!(two.indexes, vec![Index { number: 2, lba: 525 }]);
+    assert_eq!(
+        two.indexes,
+        vec![Index {
+            number: 2,
+            lba: 525
+        }]
+    );
     assert!(three.pre_emphasis, "track 3 = {three:?}");
-    assert!(!fmt_has_warning(&d, "byte-order"), "big-endian is what a raw file in a TOC file should be");
+    assert!(
+        !fmt_has_warning(&d, "byte-order"),
+        "big-endian is what a raw file in a TOC file should be"
+    );
     let got = whole_disc(&d);
     let sb = SECTOR_BYTES as usize;
     let want_pcm = [&pcm[..600 * sb], &vec![0u8; 75 * sb][..], &pcm[600 * sb..]].concat();
-    assert!(got == want_pcm, "the whole-disc stream differs from the image");
+    assert!(
+        got == want_pcm,
+        "the whole-disc stream differs from the image"
+    );
 }
 
 #[test]
@@ -207,21 +224,54 @@ fn toc_file_byte_order() {
 
     // SWAP says so, and is believed.
     fmt_write(dir.path(), "le.bin", &pcm);
-    let d = fmt_open(&fmt_write(dir.path(), "s.toc", b"CD_DA\nTRACK AUDIO\nFILE \"le.bin\" SWAP 0\n")).unwrap();
-    assert!(whole_disc(&d) == pcm && !fmt_has_warning(&d, "byte-order"), "SWAP should read the file as little-endian");
+    let d = fmt_open(&fmt_write(
+        dir.path(),
+        "s.toc",
+        b"CD_DA\nTRACK AUDIO\nFILE \"le.bin\" SWAP 0\n",
+    ))
+    .unwrap();
+    assert!(
+        whole_disc(&d) == pcm && !fmt_has_warning(&d, "byte-order"),
+        "SWAP should read the file as little-endian"
+    );
 
     // Without it the guess is big-endian, and the audio puts that right.
-    let d = fmt_open(&fmt_write(dir.path(), "g.toc", b"CD_DA\nTRACK AUDIO\nFILE \"le.bin\" 0\n")).unwrap();
-    assert!(whole_disc(&d) == pcm && fmt_has_warning(&d, "byte-order"), "a wrong guess at the byte order should be corrected and reported");
+    let d = fmt_open(&fmt_write(
+        dir.path(),
+        "g.toc",
+        b"CD_DA\nTRACK AUDIO\nFILE \"le.bin\" 0\n",
+    ))
+    .unwrap();
+    assert!(
+        whole_disc(&d) == pcm && fmt_has_warning(&d, "byte-order"),
+        "a wrong guess at the byte order should be corrected and reported"
+    );
 
     // A WAV file says its own order, and start and length count inside its samples.
     fmt_write(dir.path(), "w.wav", &fmt_wav_file(&pcm));
-    let d = fmt_open(&fmt_write(dir.path(), "w.toc", b"TRACK AUDIO\nFILE \"w.wav\" 00:01:00 58800\n")).unwrap();
-    assert!(whole_disc(&d) == pcm[75 * sb..175 * sb], "the WAV's samples differ");
+    let d = fmt_open(&fmt_write(
+        dir.path(),
+        "w.toc",
+        b"TRACK AUDIO\nFILE \"w.wav\" 00:01:00 58800\n",
+    ))
+    .unwrap();
+    assert!(
+        whole_disc(&d) == pcm[75 * sb..175 * sb],
+        "the WAV's samples differ"
+    );
 
     // A byte offset skips a header in a raw file.
-    fmt_write(dir.path(), "h.bin", &[vec![0u8; 1000], swapped(&pcm)].concat());
-    let d = fmt_open(&fmt_write(dir.path(), "h.toc", b"TRACK AUDIO\nFILE \"h.bin\" #1000 0\n")).unwrap();
+    fmt_write(
+        dir.path(),
+        "h.bin",
+        &[vec![0u8; 1000], swapped(&pcm)].concat(),
+    );
+    let d = fmt_open(&fmt_write(
+        dir.path(),
+        "h.toc",
+        b"TRACK AUDIO\nFILE \"h.bin\" #1000 0\n",
+    ))
+    .unwrap();
     assert!(whole_disc(&d) == pcm, "the byte offset was not honoured");
 }
 
@@ -232,11 +282,22 @@ fn toc_file_sample_positions() {
     let pcm = fmt_tone(0, 400, 440.0);
     let sb = SECTOR_BYTES as usize;
     fmt_write(dir.path(), "x.bin", &swapped(&pcm));
-    let d = fmt_open(&fmt_write(dir.path(), "x.toc", b"TRACK AUDIO\nFILE \"x.bin\" 100 117600\nSILENCE 588\n")).unwrap();
+    let d = fmt_open(&fmt_write(
+        dir.path(),
+        "x.toc",
+        b"TRACK AUDIO\nFILE \"x.bin\" 100 117600\nSILENCE 588\n",
+    ))
+    .unwrap();
     check_layout(&d, &[[0, 0, 201]]);
     let got = whole_disc(&d);
-    assert!(got[..200 * sb] == pcm[400..400 + 200 * sb], "a start in samples landed in the wrong place");
-    assert!(got[200 * sb..] == vec![0u8; sb][..], "the silence isn't silent");
+    assert!(
+        got[..200 * sb] == pcm[400..400 + 200 * sb],
+        "a start in samples landed in the wrong place"
+    );
+    assert!(
+        got[200 * sb..] == vec![0u8; sb][..],
+        "the silence isn't silent"
+    );
 }
 
 #[test]
@@ -244,10 +305,21 @@ fn toc_file_start_with_length() {
     let dir = tempfile::tempdir().unwrap();
     let pcm = fmt_tone(0, 600, 440.0);
     fmt_write(dir.path(), "x.bin", &swapped(&pcm));
-    let d = fmt_open(&fmt_write(dir.path(), "x.toc", b"CD_DA\nTRACK AUDIO\nFILE \"x.bin\" 0\nSTART 00:02:00\n")).unwrap();
+    let d = fmt_open(&fmt_write(
+        dir.path(),
+        "x.toc",
+        b"CD_DA\nTRACK AUDIO\nFILE \"x.bin\" 0\nSTART 00:02:00\n",
+    ))
+    .unwrap();
     check_layout(&d, &[[0, 150, 600]]);
-    assert!(d.hidden_track, "audio before track 1's index 1 is a hidden track");
-    assert!(whole_disc(&d) == pcm, "the pregap should be in the whole-disc stream");
+    assert!(
+        d.hidden_track,
+        "audio before track 1's index 1 is a hidden track"
+    );
+    assert!(
+        whole_disc(&d) == pcm,
+        "the pregap should be in the whole-disc stream"
+    );
 }
 
 #[test]
@@ -272,15 +344,28 @@ DATAFILE \"e.bin\" 116800
 ";
     let d = fmt_open(&fmt_write(dir.path(), "m.toc", sheet.as_bytes())).unwrap();
     // d.bin is 95.5 sectors of 2144 bytes for the first track, which has subcode.
-    check_layout(&d, &[[0, 0, 96], [96, 96, 321], [321, 471, 871], [871, 871, 921]]);
+    check_layout(
+        &d,
+        &[[0, 0, 96], [96, 96, 321], [321, 471, 871], [871, 871, 921]],
+    );
     assert!(
-        !d.tracks[0].audio && d.tracks[0].mode == "MODE1/2048" && d.tracks[2].audio && d.tracks[3].mode == "MODE2/2336",
+        !d.tracks[0].audio
+            && d.tracks[0].mode == "MODE1/2048"
+            && d.tracks[2].audio
+            && d.tracks[3].mode == "MODE2/2336",
         "tracks = {:?}",
         d.tracks
     );
-    assert!(fmt_has_warning(&d, "data-track"), "warnings = {:?}", d.warnings);
+    assert!(
+        fmt_has_warning(&d, "data-track"),
+        "warnings = {:?}",
+        d.warnings
+    );
     let got = whole_disc(&d);
-    assert!(got == [vec![0u8; 150 * SECTOR_BYTES as usize], pcm].concat(), "a data track must not reach the stream");
+    assert!(
+        got == [vec![0u8; 150 * SECTOR_BYTES as usize], pcm].concat(),
+        "a data track must not reach the stream"
+    );
 }
 
 #[test]
@@ -299,7 +384,11 @@ FILE \"x.bin\" 00:12:00
 ";
     let d = fmt_open(&fmt_write(dir.path(), "short.toc", sheet.as_bytes())).unwrap();
     check_layout(&d, &[[0, 0, 150], [150, 150, 300]]);
-    assert!(fmt_has_warning(&d, "truncated"), "warnings = {:?}", d.warnings);
+    assert!(
+        fmt_has_warning(&d, "truncated"),
+        "warnings = {:?}",
+        d.warnings
+    );
 
     // Nonsense among good statements costs only itself.
     let sheet = "CD_TEXT { LANGUAGE_MAP { LANGUAGE 7 BROKEN } }
@@ -320,7 +409,10 @@ UNHEARD OF WORDS { WITH { BRACES } }
 TRACK
 ";
     let d = fmt_open(&fmt_write(dir.path(), "odd.toc", sheet.as_bytes())).unwrap();
-    assert!(d.tracks[0].start == 0 && fmt_has_warning(&d, "bad-lengths") && fmt_has_warning(&d, "fifo"), "disc = {d:?}");
+    assert!(
+        d.tracks[0].start == 0 && fmt_has_warning(&d, "bad-lengths") && fmt_has_warning(&d, "fifo"),
+        "disc = {d:?}"
+    );
 
     // Nothing usable.
     let nothing: [(&str, &[u8]); 5] = [
@@ -335,20 +427,37 @@ TRACK
         assert!(e.is(ErrorKind::NotCd), "{name}: err = {e}");
     }
     let e = fmt_open(&fmt_write(dir.path(), "none.toc", b"TRACK AUDIO\n")).unwrap_err();
-    assert!(e.is(ErrorKind::NotCd), "a track with nothing in it: err = {e}");
     assert!(
-        fmt_open(&fmt_write(dir.path(), "gone.toc", b"TRACK AUDIO\nFILE \"gone.bin\" 0\n")).is_err(),
+        e.is(ErrorKind::NotCd),
+        "a track with nothing in it: err = {e}"
+    );
+    assert!(
+        fmt_open(&fmt_write(
+            dir.path(),
+            "gone.toc",
+            b"TRACK AUDIO\nFILE \"gone.bin\" 0\n"
+        ))
+        .is_err(),
         "a file that isn't there should be an error"
     );
 
     // Only data.
-    let e = fmt_open(&fmt_write(dir.path(), "data.toc", b"TRACK MODE1\nDATAFILE \"x.bin\"\n")).unwrap_err();
+    let e = fmt_open(&fmt_write(
+        dir.path(),
+        "data.toc",
+        b"TRACK MODE1\nDATAFILE \"x.bin\"\n",
+    ))
+    .unwrap_err();
     assert!(e.is(ErrorKind::NoAudio), "err = {e}");
 
     // Too many tracks and too many pieces are cut off, not obeyed.
     let many = b"TRACK AUDIO\nSILENCE 00:00:01\n".repeat(300);
     let d = fmt_open(&fmt_write(dir.path(), "many.toc", &many)).unwrap();
-    assert!(d.tracks.len() as i64 <= MAX_TRACKS, "{} tracks", d.tracks.len());
+    assert!(
+        d.tracks.len() as i64 <= MAX_TRACKS,
+        "{} tracks",
+        d.tracks.len()
+    );
     let mut pieces = b"TRACK AUDIO\n".to_vec();
     pieces.extend_from_slice(&b"SILENCE 1\n".repeat(MAX_TOC_PIECES + 50));
     let d = fmt_open(&fmt_write(dir.path(), "pieces.toc", &pieces)).unwrap();
@@ -365,11 +474,23 @@ fn toc_file_cant_leave_its_folder() {
     let root = tempfile::tempdir().unwrap();
     let inner = root.path().join("inner");
     std::fs::create_dir(&inner).unwrap();
-    fmt_write(root.path(), "secret.bin", &swapped(&fmt_tone(0, 200, 440.0)));
+    fmt_write(
+        root.path(),
+        "secret.bin",
+        &swapped(&fmt_tone(0, 200, 440.0)),
+    );
     let absolute = format!("{}/secret.bin", root.path().display());
-    for name in ["../secret.bin", r"..\\secret.bin", absolute.as_str(), "/etc/passwd"] {
+    for name in [
+        "../secret.bin",
+        r"..\\secret.bin",
+        absolute.as_str(),
+        "/etc/passwd",
+    ] {
         let sheet = format!("TRACK AUDIO\nFILE \"{name}\" 0\n");
-        assert!(fmt_open(&fmt_write(&inner, "c.toc", sheet.as_bytes())).is_err(), "{name:?} opened a file outside the sheet's folder");
+        assert!(
+            fmt_open(&fmt_write(&inner, "c.toc", sheet.as_bytes())).is_err(),
+            "{name:?} opened a file outside the sheet's folder"
+        );
     }
 }
 
@@ -378,6 +499,14 @@ fn toc_file_renamed_rip() {
     let dir = tempfile::tempdir().unwrap();
     let pcm = fmt_tone(0, 300, 440.0);
     fmt_write(dir.path(), "rip.bin", &swapped(&pcm));
-    let d = fmt_open(&fmt_write(dir.path(), "rip.toc", b"TRACK AUDIO\nFILE \"old name.bin\" 0\n")).unwrap();
-    assert!(whole_disc(&d) == pcm, "a sheet's only file should be found under the sheet's name");
+    let d = fmt_open(&fmt_write(
+        dir.path(),
+        "rip.toc",
+        b"TRACK AUDIO\nFILE \"old name.bin\" 0\n",
+    ))
+    .unwrap();
+    assert!(
+        whole_disc(&d) == pcm,
+        "a sheet's only file should be found under the sheet's name"
+    );
 }

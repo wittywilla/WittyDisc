@@ -30,7 +30,10 @@ fn strip_word<'a>(s: &'a str, word: &str) -> Option<&'a str> {
 /// captures.
 fn cue_file_line(line: &str) -> Option<&str> {
     let b = line.as_bytes();
-    let rest = strip_word(line.trim_start_matches(|c: char| c.is_ascii() && is_space(c as u8)), "FILE")?;
+    let rest = strip_word(
+        line.trim_start_matches(|c: char| c.is_ascii() && is_space(c as u8)),
+        "FILE",
+    )?;
     let at = line.len() - rest.len();
     // The end: spaces, a word of letters and digits, more spaces.
     let mut end = b.len();
@@ -69,7 +72,11 @@ fn cue_file_line(line: &str) -> Option<&str> {
         gap += 1;
     }
     for start in (at + 1..=gap).rev() {
-        let starts = if b.get(start) == Some(&b'"') { vec![start + 1, start] } else { vec![start] };
+        let starts = if b.get(start) == Some(&b'"') {
+            vec![start + 1, start]
+        } else {
+            vec![start]
+        };
         for s in starts {
             if s >= b.len() || !line.is_char_boundary(s) {
                 continue;
@@ -89,7 +96,9 @@ fn cue_file_line(line: &str) -> Option<&str> {
 /// `(?i)^\s*(?:AUDIOFILE|DATAFILE|FILE)\s+"([^"]+)"` captures.
 fn toc_file_line(line: &str) -> Option<&str> {
     let s = line.trim_start_matches(|c: char| c.is_ascii() && is_space(c as u8));
-    let rest = strip_word(s, "AUDIOFILE").or_else(|| strip_word(s, "DATAFILE")).or_else(|| strip_word(s, "FILE"))?;
+    let rest = strip_word(s, "AUDIOFILE")
+        .or_else(|| strip_word(s, "DATAFILE"))
+        .or_else(|| strip_word(s, "FILE"))?;
     let trimmed = rest.trim_start_matches(|c: char| c.is_ascii() && is_space(c as u8));
     if trimmed.len() == rest.len() {
         return None;
@@ -112,14 +121,22 @@ pub fn sheet_files(fs: &dyn Fs, path: &Path) -> (Vec<PathBuf>, bool) {
     if ext != ".cue" && ext != ".toc" {
         return (Vec::new(), is_image_name(&path.to_string_lossy()));
     }
-    let Ok(raw) = read_sheet(fs, path) else { return (Vec::new(), false) };
-    let line_name: fn(&str) -> Option<&str> = if ext == ".toc" { toc_file_line } else { cue_file_line };
+    let Ok(raw) = read_sheet(fs, path) else {
+        return (Vec::new(), false);
+    };
+    let line_name: fn(&str) -> Option<&str> = if ext == ".toc" {
+        toc_file_line
+    } else {
+        cue_file_line
+    };
     let dir = dir_of(path);
     let mut seen = HashSet::new();
     let mut files = Vec::new();
     let (mut compressed, mut named) = (0, 0);
     for l in sheet_text(&raw).split('\n') {
-        let Some(name) = line_name(l.trim_end_matches('\r')) else { continue };
+        let Some(name) = line_name(l.trim_end_matches('\r')) else {
+            continue;
+        };
         named += 1;
         let p = match resolve_beside(fs, &dir, name) {
             Ok(p) => p,
@@ -162,7 +179,10 @@ mod tests {
         assert_eq!(cue_file_line("FILE x"), None);
         assert_eq!(cue_file_line("FILEx a WAVE"), None);
         assert_eq!(cue_file_line(r#"FILE " WAVE"#), Some("\""));
-        assert_eq!(toc_file_line(r#"  AUDIOFILE "a.wav" 0 01:00:00"#), Some("a.wav"));
+        assert_eq!(
+            toc_file_line(r#"  AUDIOFILE "a.wav" 0 01:00:00"#),
+            Some("a.wav")
+        );
         assert_eq!(toc_file_line(r#"DATAFILE "d.bin""#), Some("d.bin"));
         assert_eq!(toc_file_line(r#"FILE"a.wav""#), None);
         assert_eq!(toc_file_line(r#"FILE """#), None);

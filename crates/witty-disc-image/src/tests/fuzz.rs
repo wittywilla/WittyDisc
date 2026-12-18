@@ -19,7 +19,9 @@ fn fuzz_cue() {
         [b"FILE \"a.bin\" BINARY\n".to_vec(), vec![0u8; 64]].concat(),
     ];
     let dir = tempfile::tempdir().unwrap();
-    let pcm: Vec<u8> = (0..200 * SECTOR_BYTES as usize).map(|i| (i * 7) as u8).collect();
+    let pcm: Vec<u8> = (0..200 * SECTOR_BYTES as usize)
+        .map(|i| (i * 7) as u8)
+        .collect();
     write(dir.path(), "a.bin", &pcm);
     let mut rng = XorShift::new(0x5eed_c0e);
     let mut cases = seeds.clone();
@@ -40,7 +42,11 @@ fn fuzz_cue() {
 fn fuzz_cd_text() {
     let seeds: Vec<Vec<u8>> = vec![
         make_packs(0x80, &["Title", "One", "Two"]),
-        [make_packs(0x81, &["A", "\t", "B"]), make_packs(0x8e, &["1234567890123", "USTST2600001"])].concat(),
+        [
+            make_packs(0x81, &["A", "\t", "B"]),
+            make_packs(0x8e, &["1234567890123", "USTST2600001"]),
+        ]
+        .concat(),
         [vec![0u8; 4], make_packs(0x80, &["x"])].concat(),
     ];
     let mut rng = XorShift::new(0xcd7e_47);
@@ -51,7 +57,16 @@ fn fuzz_cd_text() {
     }
     for b in cases {
         let mut d = empty_disc();
-        d.tracks = vec![Track { number: 1, ..Track::default() }, Track { number: 2, ..Track::default() }];
+        d.tracks = vec![
+            Track {
+                number: 1,
+                ..Track::default()
+            },
+            Track {
+                number: 2,
+                ..Track::default()
+            },
+        ];
         d.parse_cd_text(&b);
     }
 }

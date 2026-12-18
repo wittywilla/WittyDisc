@@ -11,10 +11,15 @@
 //! Offsets all come from the file, so each is held against the size of the part of the file that
 //! holds sectors before it is used.
 
-#![allow(clippy::manual_range_contains, clippy::collapsible_match, clippy::too_many_arguments)]
+#![allow(
+    clippy::manual_range_contains,
+    clippy::collapsible_match,
+    clippy::too_many_arguments
+)]
 
 use crate::{
-    Disc, Extent, FRAMES_PER_SECOND, Index, LEAD_IN, MAX_DISC_SECTORS, MAX_INDEXES, MAX_SECTORS, MAX_SHEET, MAX_TRACKS, Result, SECTOR_BYTES, Track,
+    Disc, Extent, FRAMES_PER_SECOND, Index, LEAD_IN, MAX_DISC_SECTORS, MAX_INDEXES, MAX_SECTORS,
+    MAX_SHEET, MAX_TRACKS, Result, SECTOR_BYTES, Track,
     cdtext::printable,
     error::{Error, ErrorKind},
     fs::{ReadAt, Src, read_exact_at},
@@ -109,26 +114,37 @@ fn lossy(b: &[u8]) -> String {
 pub(crate) fn nrg_footer(r: &dyn ReadAt, size: i64) -> Result<(i64, i64)> {
     let mut tail = [0u8; 12];
     if size >= 12 {
-        read_exact_at(r, &mut tail, (size - 12) as u64).map_err(|e| Error::from(e).context("can't read this Nero image"))?;
+        read_exact_at(r, &mut tail, (size - 12) as u64)
+            .map_err(|e| Error::from(e).context("can't read this Nero image"))?;
     } else if size >= 8 {
-        read_exact_at(r, &mut tail[4..], (size - 8) as u64).map_err(|e| Error::from(e).context("can't read this Nero image"))?;
+        read_exact_at(r, &mut tail[4..], (size - 8) as u64)
+            .map_err(|e| Error::from(e).context("can't read this Nero image"))?;
     }
     let (at, limit) = if &tail[..4] == b"NER5" {
         (be64(&tail[4..]), size - 12)
     } else if &tail[4..8] == b"NERO" {
         (u64::from(be32(&tail[8..])), size - 8)
     } else {
-        return Err(Error::wrap(ErrorKind::NotCd, "this Nero image has no footer, so it is damaged or cut short"));
+        return Err(Error::wrap(
+            ErrorKind::NotCd,
+            "this Nero image has no footer, so it is damaged or cut short",
+        ));
     };
     if at > limit as u64 || at as i64 + 8 > limit {
-        return Err(Error::wrap(ErrorKind::NotCd, "this Nero image's footer points outside the file"));
+        return Err(Error::wrap(
+            ErrorKind::NotCd,
+            "this Nero image's footer points outside the file",
+        ));
     }
     Ok((at as i64, limit))
 }
 
 /// A BCD byte's value, and whether both its digits were digits.
 pub(crate) fn bcd_byte(b: u8) -> (i64, bool) {
-    (i64::from(b >> 4) * 10 + i64::from(b & 0x0f), b >> 4 <= 9 && b & 0x0f <= 9)
+    (
+        i64::from(b >> 4) * 10 + i64::from(b & 0x0f),
+        b >> 4 <= 9 && b & 0x0f <= 9,
+    )
 }
 
 /// Whether a sector size is one a track can have.
@@ -188,7 +204,9 @@ pub(crate) fn nrg_next_free(files: &[Option<NrgFile>]) -> i64 {
 /// Where the next thing in a track's own table starts: the next track's pregap, or the table's
 /// lead-out. A session's last track with neither runs as far as its file does.
 fn nrg_track_end(n: usize, cues: &[Option<NrgCue>], leadouts: &[i64], fallback: i64) -> i64 {
-    let Some(c) = cues[n].as_ref() else { return fallback };
+    let Some(c) = cues[n].as_ref() else {
+        return fallback;
+    };
     for next in cues.iter().take(SLOTS).skip(n + 1) {
         let Some(next) = next else { continue };
         if !next.has_lba || next.table != c.table {
@@ -208,7 +226,12 @@ fn nrg_track_end(n: usize, cues: &[Option<NrgCue>], leadouts: &[i64], fallback: 
 impl Disc {
     /// Walks the chain and reads the chunks that matter. A chain that goes bad keeps what was
     /// found before it.
-    pub(crate) fn read_nrg_chunks(&mut self, r: &dyn ReadAt, start: i64, limit: i64) -> Vec<NrgChunk> {
+    pub(crate) fn read_nrg_chunks(
+        &mut self,
+        r: &dyn ReadAt,
+        start: i64,
+        limit: i64,
+    ) -> Vec<NrgChunk> {
         let mut out = Vec::new();
         let mut spent = 0i64;
         let mut pos = start;
@@ -237,7 +260,18 @@ impl Disc {
                 );
                 return out;
             }
-            if matches!(&h[..4], b"CUEX" | b"CUES" | b"DAOX" | b"DAOI" | b"ETN2" | b"ETNF" | b"TINF" | b"CDTX" | b"SINF") {
+            if matches!(
+                &h[..4],
+                b"CUEX"
+                    | b"CUES"
+                    | b"DAOX"
+                    | b"DAOI"
+                    | b"ETN2"
+                    | b"ETNF"
+                    | b"TINF"
+                    | b"CDTX"
+                    | b"SINF"
+            ) {
                 if spent + n > MAX_NRG_READ {
                     self.warn(
                         "nrg-chain",
@@ -260,7 +294,14 @@ impl Disc {
     /// Reads a cue table. Most tables write track numbers in BCD and some as plain numbers, and
     /// one table is all one or all the other. A plain table of ten or more tracks shows itself
     /// with a value BCD can't have; below ten they read the same.
-    pub(crate) fn parse_nrg_cue(&mut self, b: &[u8], wide: bool, table: usize, cues: &mut [Option<NrgCue>], leadouts: &mut [i64]) {
+    pub(crate) fn parse_nrg_cue(
+        &mut self,
+        b: &[u8],
+        wide: bool,
+        table: usize,
+        cues: &mut [Option<NrgCue>],
+        leadouts: &mut [i64],
+    ) {
         let mut plain = false;
         let mut i = 0;
         while i + 8 <= b.len() {
@@ -271,7 +312,13 @@ impl Disc {
             }
             i += 8;
         }
-        let number = |v: u8| -> (i64, bool) { if plain { (i64::from(v), true) } else { bcd_byte(v) } };
+        let number = |v: u8| -> (i64, bool) {
+            if plain {
+                (i64::from(v), true)
+            } else {
+                bcd_byte(v)
+            }
+        };
         let mut bad = false;
         let mut i = 0;
         while i + 8 <= b.len() {
@@ -310,7 +357,13 @@ impl Disc {
             }
             let slot = &mut cues[track as usize];
             match slot {
-                None => *slot = Some(NrgCue { table, control: e[0] >> 4, ..NrgCue::default() }),
+                None => {
+                    *slot = Some(NrgCue {
+                        table,
+                        control: e[0] >> 4,
+                        ..NrgCue::default()
+                    })
+                }
                 Some(c) if c.table != table => {
                     bad = true;
                     continue;
@@ -334,7 +387,11 @@ impl Disc {
             }
         }
         if bad {
-            self.warn("bad-tracks", "Some entries in this Nero image's cue table made no sense and were left out.".into());
+            self.warn(
+                "bad-tracks",
+                "Some entries in this Nero image's cue table made no sense and were left out."
+                    .into(),
+            );
         }
     }
 
@@ -359,7 +416,10 @@ impl Disc {
             return;
         }
         if end > limit_u {
-            self.warn("truncated", format!("This image is shorter than its track table says: track {n} ends early."));
+            self.warn(
+                "truncated",
+                format!("This image is shorter than its track table says: track {n} ends early."),
+            );
             end = limit_u;
         }
         if i0 > i1 {
@@ -372,9 +432,18 @@ impl Disc {
     }
 
     /// Reads a disc-at-once track table.
-    pub(crate) fn parse_nrg_dao(&mut self, b: &[u8], wide: bool, files: &mut [Option<NrgFile>], limit: i64) {
+    pub(crate) fn parse_nrg_dao(
+        &mut self,
+        b: &[u8],
+        wide: bool,
+        files: &mut [Option<NrgFile>],
+        limit: i64,
+    ) {
         if b.len() < NRG_DAO_HEADER {
-            self.warn("bad-tracks", "This Nero image's track table is cut short and was left out.".into());
+            self.warn(
+                "bad-tracks",
+                "This Nero image's track table is cut short and was left out.".into(),
+            );
             return;
         }
         if self.catalog.is_empty() {
@@ -384,7 +453,11 @@ impl Disc {
         if first == 0 {
             first = nrg_next_free(files);
         }
-        let size = if wide { NRG_DAO_X_ENTRY } else { NRG_DAO_I_ENTRY };
+        let size = if wide {
+            NRG_DAO_X_ENTRY
+        } else {
+            NRG_DAO_I_ENTRY
+        };
         let mut count = ((b.len() - NRG_DAO_HEADER) / size) as i64;
         if last >= first {
             count = count.min(last - first + 1);
@@ -398,11 +471,21 @@ impl Disc {
             if mode == 0 {
                 mode = e[15];
             }
-            let f = NrgFile { stride: i64::from(be16(&e[12..])), mode, isrc: printable(&lossy(&e[..12])), lba: -1, ..NrgFile::default() };
+            let f = NrgFile {
+                stride: i64::from(be16(&e[12..])),
+                mode,
+                isrc: printable(&lossy(&e[..12])),
+                lba: -1,
+                ..NrgFile::default()
+            };
             let (i0, i1, end) = if wide {
                 (be64(&e[18..]), be64(&e[26..]), be64(&e[34..]))
             } else {
-                (u64::from(be32(&e[18..])), u64::from(be32(&e[22..])), u64::from(be32(&e[26..])))
+                (
+                    u64::from(be32(&e[18..])),
+                    u64::from(be32(&e[22..])),
+                    u64::from(be32(&e[26..])),
+                )
             };
             self.add_nrg_file(files, first + i, f, i0, i1, end, limit);
         }
@@ -410,7 +493,13 @@ impl Disc {
 
     /// Reads a track-at-once track table, whose tracks carry on from the numbers of the tables
     /// before it.
-    pub(crate) fn parse_nrg_etn(&mut self, id: &str, b: &[u8], files: &mut [Option<NrgFile>], limit: i64) {
+    pub(crate) fn parse_nrg_etn(
+        &mut self,
+        id: &str,
+        b: &[u8],
+        files: &mut [Option<NrgFile>],
+        limit: i64,
+    ) {
         let size = match id {
             "ETN2" => NRG_ETN2_ENTRY,
             "TINF" => NRG_TINF_ENTRY,
@@ -431,11 +520,20 @@ impl Disc {
                 off = u64::from(be32(e));
                 length = u64::from(be32(&e[4..]));
                 mode = be32(&e[8..]);
-                lba = if id == "ETNF" { i64::from(be32(&e[12..])) } else { -1 };
+                lba = if id == "ETNF" {
+                    i64::from(be32(&e[12..]))
+                } else {
+                    -1
+                };
             }
             let stride = nrg_mode_stride(mode);
             if stride == 0 || length > limit.max(0) as u64 {
-                self.warn("bad-tracks", format!("Track {n} in this Nero image's track table made no sense and was left out."));
+                self.warn(
+                    "bad-tracks",
+                    format!(
+                        "Track {n} in this Nero image's track table made no sense and was left out."
+                    ),
+                );
                 n += 1;
                 continue;
             }
@@ -445,7 +543,12 @@ impl Disc {
             self.add_nrg_file(
                 files,
                 n,
-                NrgFile { stride, mode: mode as u8, lba, ..NrgFile::default() },
+                NrgFile {
+                    stride,
+                    mode: mode as u8,
+                    lba,
+                    ..NrgFile::default()
+                },
                 off,
                 off,
                 off.wrapping_add(length),
@@ -459,7 +562,10 @@ impl Disc {
     pub(crate) fn read_nrg(&mut self, path: &Path) -> Result<()> {
         self.format = "nrg".into();
         let (r, size) = self.file(path).map_err(|e| {
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
             e.context(format!("can't read {name:?}"))
         })?;
         let (start, limit) = nrg_footer(&*r, size)?;
@@ -478,7 +584,13 @@ impl Disc {
                     if leadouts.len() < MAX_NRG_TABLES {
                         leadouts.push(-1);
                         let table = leadouts.len() - 1;
-                        self.parse_nrg_cue(&c.data, c.id == "CUEX", table, &mut cues, &mut leadouts);
+                        self.parse_nrg_cue(
+                            &c.data,
+                            c.id == "CUEX",
+                            table,
+                            &mut cues,
+                            &mut leadouts,
+                        );
                     }
                 }
                 "CDTX" => {
@@ -504,7 +616,10 @@ impl Disc {
 
         self.lay_nrg_tracks(&r, &cues, &files, &leadouts);
         if self.tracks.is_empty() {
-            return Err(Error::wrap(ErrorKind::NotCd, "this Nero image has no usable track table"));
+            return Err(Error::wrap(
+                ErrorKind::NotCd,
+                "this Nero image has no usable track table",
+            ));
         }
         self.nrg_sessions(&sinf);
         if let Some(t) = cdtext {
@@ -518,7 +633,13 @@ impl Disc {
     /// tracks follow one another. Track 1's usual 2-second pregap sits before LBA 0 and is no part
     /// of the program, like the same 2 seconds on any other kind of image. A longer one is real
     /// sectors from LBA 0 up.
-    fn lay_nrg_tracks(&mut self, r: &Src, cues: &[Option<NrgCue>], files: &[Option<NrgFile>], leadouts: &[i64]) {
+    fn lay_nrg_tracks(
+        &mut self,
+        r: &Src,
+        cues: &[Option<NrgCue>],
+        files: &[Option<NrgFile>],
+        leadouts: &[i64],
+    ) {
         self.tracks = Vec::with_capacity(MAX_TRACKS as usize);
         let mut cursor = 0i64;
         for n in 1..=MAX_TRACKS as usize {
@@ -534,7 +655,12 @@ impl Disc {
             };
             let body = (f.to - f.index1) / f.stride;
             let in_file = (f.index1 - f.index0) / f.stride;
-            let mut tr = Track { number: n as i64, isrc: f.isrc.clone(), session: 1, ..Track::default() };
+            let mut tr = Track {
+                number: n as i64,
+                isrc: f.isrc.clone(),
+                session: 1,
+                ..Track::default()
+            };
             tr.audio = nrg_mode_is_audio(f.mode);
             match c.filter(|c| c.has_lba) {
                 Some(c) => {
@@ -573,7 +699,12 @@ impl Disc {
             // A pregap can be in the file or only in the table of contents.
             let pregap = tr.start - tr.pregap;
             let held = pregap.min(in_file);
-            self.add_extent(Extent { lba: tr.pregap, sectors: pregap - held, data: !tr.audio, ..Extent::default() });
+            self.add_extent(Extent {
+                lba: tr.pregap,
+                sectors: pregap - held,
+                data: !tr.audio,
+                ..Extent::default()
+            });
             self.add_extent(Extent {
                 lba: tr.start - held,
                 sectors: held,
@@ -716,13 +847,34 @@ mod tests {
     #[test]
     fn track_end_is_the_next_pregap_or_the_lead_out() {
         let mut cues: Vec<Option<NrgCue>> = vec![None; SLOTS];
-        cues[1] = Some(NrgCue { table: 0, start: 0, has_lba: true, ..NrgCue::default() });
-        cues[2] = Some(NrgCue { table: 0, start: 300, pregap: 250, has_pregap: true, has_lba: true, ..NrgCue::default() });
+        cues[1] = Some(NrgCue {
+            table: 0,
+            start: 0,
+            has_lba: true,
+            ..NrgCue::default()
+        });
+        cues[2] = Some(NrgCue {
+            table: 0,
+            start: 300,
+            pregap: 250,
+            has_pregap: true,
+            has_lba: true,
+            ..NrgCue::default()
+        });
         assert_eq!(nrg_track_end(1, &cues, &[800], 999), 250);
         assert_eq!(nrg_track_end(2, &cues, &[800], 999), 800);
         assert_eq!(nrg_track_end(2, &cues, &[-1], 999), 999);
-        cues[3] = Some(NrgCue { table: 1, start: 400, has_lba: true, ..NrgCue::default() });
-        assert_eq!(nrg_track_end(2, &cues, &[800, 900], 999), 800, "another table's track is not the next");
+        cues[3] = Some(NrgCue {
+            table: 1,
+            start: 400,
+            has_lba: true,
+            ..NrgCue::default()
+        });
+        assert_eq!(
+            nrg_track_end(2, &cues, &[800, 900], 999),
+            800,
+            "another table's track is not the next"
+        );
     }
 
     #[test]

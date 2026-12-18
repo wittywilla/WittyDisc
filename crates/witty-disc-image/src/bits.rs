@@ -18,7 +18,10 @@ pub(crate) struct FlacBits<'a> {
 
 impl<'a> FlacBits<'a> {
     pub(crate) fn new(b: &'a [u8]) -> Self {
-        Self { b, ..Self::default() }
+        Self {
+            b,
+            ..Self::default()
+        }
     }
 
     fn fill(&mut self) {
@@ -103,7 +106,11 @@ impl<'a> FlacBits<'a> {
     /// Drops bits up to the next whole byte.
     pub(crate) fn align(&mut self) {
         let drop = self.n & 7;
-        self.acc = if drop == 0 { self.acc } else { self.acc << drop };
+        self.acc = if drop == 0 {
+            self.acc
+        } else {
+            self.acc << drop
+        };
         self.n -= drop;
     }
 
@@ -122,8 +129,16 @@ const fn crc_tables() -> ([u8; 256], [u16; 256]) {
         let mut c16 = (i as u16) << 8;
         let mut b = 0;
         while b < 8 {
-            c8 = if c8 & 0x80 != 0 { (c8 << 1) ^ 0x07 } else { c8 << 1 };
-            c16 = if c16 & 0x8000 != 0 { (c16 << 1) ^ 0x8005 } else { c16 << 1 };
+            c8 = if c8 & 0x80 != 0 {
+                (c8 << 1) ^ 0x07
+            } else {
+                c8 << 1
+            };
+            c16 = if c16 & 0x8000 != 0 {
+                (c16 << 1) ^ 0x8005
+            } else {
+                c16 << 1
+            };
             b += 1;
         }
         t8[i] = c8;
@@ -142,7 +157,9 @@ pub(crate) fn crc8(b: &[u8]) -> u8 {
 
 /// FLAC's frame checksum (polynomial 0x8005).
 pub(crate) fn crc16(b: &[u8]) -> u16 {
-    b.iter().fold(0u16, |c, &x| (c << 8) ^ TABLES.1[usize::from(((c >> 8) as u8) ^ x)])
+    b.iter().fold(0u16, |c, &x| {
+        (c << 8) ^ TABLES.1[usize::from(((c >> 8) as u8) ^ x)]
+    })
 }
 
 #[cfg(test)]

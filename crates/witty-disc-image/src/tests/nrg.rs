@@ -3,8 +3,12 @@
 
 //! `nrg_test.go`.
 
-use super::tocfile::{check_layout, fmt_has_warning, fmt_make_packs, fmt_open, fmt_tone, fmt_write, whole_disc};
-use crate::{Index, LEAD_IN, MAX_SHEET, SECTOR_BYTES, SESSION_GAP, error::ErrorKind, nrg::NRG_DAO_HEADER};
+use super::tocfile::{
+    check_layout, fmt_has_warning, fmt_make_packs, fmt_open, fmt_tone, fmt_write, whole_disc,
+};
+use crate::{
+    Index, LEAD_IN, MAX_SHEET, SECTOR_BYTES, SESSION_GAP, error::ErrorKind, nrg::NRG_DAO_HEADER,
+};
 
 /// The graphics command of a CD+G packet.
 const GRAPHICS_COMMAND: u8 = 0x09;
@@ -20,12 +24,16 @@ pub(crate) struct NrgBuilder {
 
 impl NrgBuilder {
     pub(crate) fn new(sectors: Vec<u8>) -> Self {
-        Self { sectors, ..Self::default() }
+        Self {
+            sectors,
+            ..Self::default()
+        }
     }
 
     pub(crate) fn chunk(&mut self, id: &str, b: &[u8]) -> &mut Self {
         self.chunks.extend_from_slice(id.as_bytes());
-        self.chunks.extend_from_slice(&(b.len() as u32).to_be_bytes());
+        self.chunks
+            .extend_from_slice(&(b.len() as u32).to_be_bytes());
         self.chunks.extend_from_slice(b);
         self
     }
@@ -54,7 +62,12 @@ pub(crate) struct NrgCueEntry {
 }
 
 pub(crate) fn ce(mode: u8, track: u8, index: u8, lba: i32) -> NrgCueEntry {
-    NrgCueEntry { mode, track, index, lba }
+    NrgCueEntry {
+        mode,
+        track,
+        index,
+        lba,
+    }
 }
 
 pub(crate) fn cuex(entries: &[NrgCueEntry]) -> Vec<u8> {
@@ -74,7 +87,16 @@ pub(crate) fn cues(entries: &[NrgCueEntry]) -> Vec<u8> {
     let mut b = Vec::new();
     for e in entries {
         let at = i64::from(e.lba) + LEAD_IN;
-        b.extend_from_slice(&[e.mode, e.track, e.index, 0, 0, to_bcd(at / 4500), to_bcd(at / 75 % 60), to_bcd(at % 75)]);
+        b.extend_from_slice(&[
+            e.mode,
+            e.track,
+            e.index,
+            0,
+            0,
+            to_bcd(at / 4500),
+            to_bcd(at / 75 % 60),
+            to_bcd(at % 75),
+        ]);
     }
     b
 }
@@ -89,8 +111,22 @@ pub(crate) struct NrgDaoTrack {
     pub(crate) e: i64,
 }
 
-pub(crate) fn dt(isrc: &'static str, stride: u16, mode: u8, i0: i64, i1: i64, e: i64) -> NrgDaoTrack {
-    NrgDaoTrack { isrc, stride, mode, i0, i1, e }
+pub(crate) fn dt(
+    isrc: &'static str,
+    stride: u16,
+    mode: u8,
+    i0: i64,
+    i1: i64,
+    e: i64,
+) -> NrgDaoTrack {
+    NrgDaoTrack {
+        isrc,
+        stride,
+        mode,
+        i0,
+        i1,
+        e,
+    }
 }
 
 /// `s` as exactly `n` bytes: cut, or padded with zeros.
@@ -125,7 +161,11 @@ pub(crate) fn dao(wide: bool, upc: &str, first: u8, last: u8, tracks: &[NrgDaoTr
 pub(crate) fn nrg_disc_image(pcm: &[u8], v1: bool) -> Vec<u8> {
     let lead = 150 * SB;
     let sectors = [vec![0u8; lead as usize], pcm.to_vec()].concat();
-    let mut n = NrgBuilder { sectors, v1, ..NrgBuilder::default() };
+    let mut n = NrgBuilder {
+        sectors,
+        v1,
+        ..NrgBuilder::default()
+    };
     let entries = [
         ce(0x01, 0x00, 0, -150),
         ce(0x21, 0x01, 0, -150),
@@ -137,14 +177,27 @@ pub(crate) fn nrg_disc_image(pcm: &[u8], v1: bool) -> Vec<u8> {
     ];
     let tracks = [
         dt("USTST2600001", 2352, 7, 0, lead, lead + 300 * SB),
-        dt("USTST2600002", 2352, 7, lead + 300 * SB, lead + 450 * SB, lead + 800 * SB),
+        dt(
+            "USTST2600002",
+            2352,
+            7,
+            lead + 300 * SB,
+            lead + 450 * SB,
+            lead + 800 * SB,
+        ),
     ];
     if v1 {
-        n.chunk("CUES", &cues(&entries)).chunk("DAOI", &dao(false, "1234567890123", 1, 2, &tracks));
+        n.chunk("CUES", &cues(&entries))
+            .chunk("DAOI", &dao(false, "1234567890123", 1, 2, &tracks));
     } else {
-        n.chunk("CUEX", &cuex(&entries)).chunk("DAOX", &dao(true, "1234567890123", 1, 2, &tracks));
+        n.chunk("CUEX", &cuex(&entries))
+            .chunk("DAOX", &dao(true, "1234567890123", 1, 2, &tracks));
     }
-    let packs = [fmt_make_packs(0x80, &["Nero Disc", "First", "Second"]), fmt_make_packs(0x81, &["An Artist", "A", "B"])].concat();
+    let packs = [
+        fmt_make_packs(0x80, &["Nero Disc", "First", "Second"]),
+        fmt_make_packs(0x81, &["An Artist", "A", "B"]),
+    ]
+    .concat();
     n.chunk("CDTX", &packs);
     n.chunk("SINF", &[0, 0, 0, 2]);
     n.chunk("MTYP", &[0, 0, 0, 1]);
@@ -157,7 +210,10 @@ fn open_nrg() {
     for (name, v1) in [("v1", true), ("v2", false)] {
         let dir = tempfile::tempdir().unwrap();
         let d = fmt_open(&fmt_write(dir.path(), "x.nrg", &nrg_disc_image(&pcm, v1))).unwrap();
-        assert!(d.format == "nrg" && d.catalog == "1234567890123" && d.sessions == 1, "{name}: disc = {d:?}");
+        assert!(
+            d.format == "nrg" && d.catalog == "1234567890123" && d.sessions == 1,
+            "{name}: disc = {d:?}"
+        );
         check_layout(&d, &[[0, 0, 300], [300, 450, 800]]);
         let (one, two) = (&d.tracks[0], &d.tracks[1]);
         assert!(
@@ -170,14 +226,24 @@ fn open_nrg() {
             "{name}: tracks = {:?}",
             d.tracks
         );
-        assert_eq!(two.indexes, vec![Index { number: 2, lba: 600 }], "{name}");
+        assert_eq!(
+            two.indexes,
+            vec![Index {
+                number: 2,
+                lba: 600
+            }],
+            "{name}"
+        );
         assert!(
             d.text.title == "Nero Disc" && one.text.title == "First" && two.text.performer == "B",
             "{name}: text = {:?}, {:?}",
             d.text,
             d.tracks
         );
-        assert!(whole_disc(&d) == pcm, "{name}: the whole-disc stream differs from the image");
+        assert!(
+            whole_disc(&d) == pcm,
+            "{name}: the whole-disc stream differs from the image"
+        );
     }
 }
 
@@ -197,10 +263,14 @@ fn nrg_track_numbers_over_nine() {
     for (name, entries) in [("bcd", bcd), ("plain", plain)] {
         let dir = tempfile::tempdir().unwrap();
         let mut n = NrgBuilder::new(pcm.clone());
-        n.chunk("CUEX", &cuex(&entries)).chunk("DAOX", &dao(true, "", 1, 12, &tracks));
+        n.chunk("CUEX", &cuex(&entries))
+            .chunk("DAOX", &dao(true, "", 1, 12, &tracks));
         let d = fmt_open(&fmt_write(dir.path(), "x.nrg", &n.bytes())).unwrap();
         assert!(
-            d.tracks.len() == 12 && d.tracks[11].number == 12 && d.tracks[11].end == 480 && d.track(10).map(|t| t.start) == Some(360),
+            d.tracks.len() == 12
+                && d.tracks[11].number == 12
+                && d.tracks[11].end == 480
+                && d.track(10).map(|t| t.start) == Some(360),
             "{name}: tracks = {:?}",
             d.tracks
         );
@@ -233,12 +303,31 @@ fn nrg_track_at_once() {
         (
             "ETN2 states where tracks are",
             "ETN2",
-            [etn2_entry(0, first as i64, 7, 0), etn2_entry(first as i64, i64::from(r), 7, 350)].concat(),
+            [
+                etn2_entry(0, first as i64, 7, 0),
+                etn2_entry(first as i64, i64::from(r), 7, 350),
+            ]
+            .concat(),
             350,
         ),
-        ("ETNF states where tracks are", "ETNF", [etnf(0, f, 7, 0), etnf(f, r, 7, 350)].concat(), 350),
-        ("ETNF with no real positions", "ETNF", [etnf(0, f, 7, 0), etnf(f, r, 7, 0)].concat(), 200),
-        ("TINF never says", "TINF", [tinf(0, f, 7), tinf(f, r, 7)].concat(), 200),
+        (
+            "ETNF states where tracks are",
+            "ETNF",
+            [etnf(0, f, 7, 0), etnf(f, r, 7, 350)].concat(),
+            350,
+        ),
+        (
+            "ETNF with no real positions",
+            "ETNF",
+            [etnf(0, f, 7, 0), etnf(f, r, 7, 0)].concat(),
+            200,
+        ),
+        (
+            "TINF never says",
+            "TINF",
+            [tinf(0, f, 7), tinf(f, r, 7)].concat(),
+            200,
+        ),
     ];
     for (name, id, table, second) in cases {
         let dir = tempfile::tempdir().unwrap();
@@ -246,7 +335,10 @@ fn nrg_track_at_once() {
         n.chunk(id, &table);
         let d = fmt_open(&fmt_write(dir.path(), "x.nrg", &n.bytes())).unwrap();
         check_layout(&d, &[[0, 0, 200], [second, second, second + 300]]);
-        assert!(whole_disc(&d) == pcm, "{name}: the whole-disc stream differs from the image");
+        assert!(
+            whole_disc(&d) == pcm,
+            "{name}: the whole-disc stream differs from the image"
+        );
     }
 }
 
@@ -255,14 +347,33 @@ fn nrg_track_at_once() {
 fn nrg_pregap_not_in_file() {
     let pcm = fmt_tone(0, 400, 440.0);
     let mut n = NrgBuilder::new(pcm.clone());
-    n.chunk("CUEX", &cuex(&[ce(1, 1, 0, -150), ce(1, 1, 1, 0), ce(1, 2, 0, 200), ce(1, 2, 1, 350), ce(1, 0xaa, 1, 550)]));
-    n.chunk("ETN2", &[etn2_entry(0, 200 * SB, 7, 0), etn2_entry(200 * SB, 200 * SB, 7, 350)].concat());
+    n.chunk(
+        "CUEX",
+        &cuex(&[
+            ce(1, 1, 0, -150),
+            ce(1, 1, 1, 0),
+            ce(1, 2, 0, 200),
+            ce(1, 2, 1, 350),
+            ce(1, 0xaa, 1, 550),
+        ]),
+    );
+    n.chunk(
+        "ETN2",
+        &[
+            etn2_entry(0, 200 * SB, 7, 0),
+            etn2_entry(200 * SB, 200 * SB, 7, 350),
+        ]
+        .concat(),
+    );
     let dir = tempfile::tempdir().unwrap();
     let d = fmt_open(&fmt_write(dir.path(), "x.nrg", &n.bytes())).unwrap();
     check_layout(&d, &[[0, 0, 200], [200, 350, 550]]);
     let sb = SB as usize;
     let want = [&pcm[..200 * sb], &vec![0u8; 150 * sb][..], &pcm[200 * sb..]].concat();
-    assert!(whole_disc(&d) == want, "the whole-disc stream differs from the image");
+    assert!(
+        whole_disc(&d) == want,
+        "the whole-disc stream differs from the image"
+    );
 }
 
 /// With no cue table a disc-at-once table's own pregaps set the layout.
@@ -278,13 +389,26 @@ fn nrg_dao_alone() {
             "",
             1,
             2,
-            &[dt("", 2352, 7, 0, lead, lead + 200 * SB), dt("", 2352, 7, lead + 200 * SB, lead + 250 * SB, lead + 400 * SB)],
+            &[
+                dt("", 2352, 7, 0, lead, lead + 200 * SB),
+                dt(
+                    "",
+                    2352,
+                    7,
+                    lead + 200 * SB,
+                    lead + 250 * SB,
+                    lead + 400 * SB,
+                ),
+            ],
         ),
     );
     let dir = tempfile::tempdir().unwrap();
     let d = fmt_open(&fmt_write(dir.path(), "x.nrg", &n.bytes())).unwrap();
     check_layout(&d, &[[0, 0, 200], [200, 250, 400]]);
-    assert!(whole_disc(&d) == pcm, "the whole-disc stream differs from the image");
+    assert!(
+        whole_disc(&d) == pcm,
+        "the whole-disc stream differs from the image"
+    );
 }
 
 /// A CD-Extra: audio with subcode in 2448-byte sectors, then a data session after a gap in small
@@ -303,23 +427,58 @@ fn nrg_extra_with_other_sector_sizes() {
     sectors.extend_from_slice(&vec![0x77u8; 100 * 2048]);
     let mut n = NrgBuilder::new(sectors);
     let second = (400 + SESSION_GAP) as i32;
-    n.chunk("CUEX", &cuex(&[ce(0x01, 0x01, 1, 0), ce(0x01, 0xaa, 1, 400)]));
-    n.chunk("DAOX", &dao(true, "", 1, 1, &[dt("", 2448, 0x10, 0, 0, audio_end)]));
-    n.chunk("CUEX", &cuex(&[ce(0x41, 0x02, 1, second), ce(0x41, 0xaa, 1, second + 100)]));
-    n.chunk("DAOX", &dao(true, "", 2, 2, &[dt("", 2048, 0, audio_end, audio_end, audio_end + 100 * 2048)]));
+    n.chunk(
+        "CUEX",
+        &cuex(&[ce(0x01, 0x01, 1, 0), ce(0x01, 0xaa, 1, 400)]),
+    );
+    n.chunk(
+        "DAOX",
+        &dao(true, "", 1, 1, &[dt("", 2448, 0x10, 0, 0, audio_end)]),
+    );
+    n.chunk(
+        "CUEX",
+        &cuex(&[ce(0x41, 0x02, 1, second), ce(0x41, 0xaa, 1, second + 100)]),
+    );
+    n.chunk(
+        "DAOX",
+        &dao(
+            true,
+            "",
+            2,
+            2,
+            &[dt(
+                "",
+                2048,
+                0,
+                audio_end,
+                audio_end,
+                audio_end + 100 * 2048,
+            )],
+        ),
+    );
     n.chunk("SINF", &[0, 0, 0, 1]).chunk("SINF", &[0, 0, 0, 1]);
     let dir = tempfile::tempdir().unwrap();
     let d = fmt_open(&fmt_write(dir.path(), "x.nrg", &n.bytes())).unwrap();
     let second = i64::from(second);
     check_layout(&d, &[[0, 0, 400], [second, second, second + 100]]);
     assert!(
-        d.sessions == 2 && !d.tracks[1].audio && d.tracks[1].session == 2 && d.tracks[1].mode == "MODE1/2048" && d.tracks[0].mode == "CDG",
+        d.sessions == 2
+            && !d.tracks[1].audio
+            && d.tracks[1].session == 2
+            && d.tracks[1].mode == "MODE1/2048"
+            && d.tracks[0].mode == "CDG",
         "disc = {d:?}"
     );
     assert!(d.has_graphics, "the subcode's graphics weren't found");
-    assert!(whole_disc(&d) == pcm, "audio with subcode should read as plain audio, and the data track not at all");
+    assert!(
+        whole_disc(&d) == pcm,
+        "audio with subcode should read as plain audio, and the data track not at all"
+    );
     let toc = d.toc();
-    assert!(toc.last == 1 && toc.lead_out == 400 + LEAD_IN, "toc = {toc:?}");
+    assert!(
+        toc.last == 1 && toc.lead_out == 400 + LEAD_IN,
+        "toc = {toc:?}"
+    );
 }
 
 #[test]
@@ -355,7 +514,10 @@ fn nrg_damage() {
         ("footer past the end", footer(1 << 62)),
         ("footer at the very top", footer(0xffff_ffff_ffff_ffff)),
         ("footer into itself", footer(104)),
-        ("v1 footer past the end", [vec![0u8; 100], b"NERO".to_vec(), vec![0xff; 4]].concat()),
+        (
+            "v1 footer past the end",
+            [vec![0u8; 100], b"NERO".to_vec(), vec![0xff; 4]].concat(),
+        ),
         ("chain is only noise", footer(0)),
         (
             "chain with no tables",
@@ -395,7 +557,8 @@ fn nrg_damage() {
     // Chunks larger than allowed are refused unread, whatever they say they are.
     let mut huge = NrgBuilder::new(pcm.clone());
     huge.chunks.extend_from_slice(b"CDTX");
-    huge.chunks.extend_from_slice(&(MAX_SHEET as u32 + 1).to_be_bytes());
+    huge.chunks
+        .extend_from_slice(&(MAX_SHEET as u32 + 1).to_be_bytes());
     not_cd("huge chunk", &huge.bytes());
     let mut long = NrgBuilder::new(pcm.clone());
     long.chunks.extend_from_slice(b"CUEX");
@@ -404,11 +567,19 @@ fn nrg_damage() {
 
     // A chain that ends badly keeps what came before it.
     let mut ok_then_huge = NrgBuilder::new(pcm.clone());
-    ok_then_huge.chunk("DAOX", &dao(true, "", 1, 1, &[dt("", 2352, 7, 0, 0, pcm.len() as i64)]));
+    ok_then_huge.chunk(
+        "DAOX",
+        &dao(true, "", 1, 1, &[dt("", 2352, 7, 0, 0, pcm.len() as i64)]),
+    );
     ok_then_huge.chunks.extend_from_slice(b"CDTX");
-    ok_then_huge.chunks.extend_from_slice(&0xffff_fff0u32.to_be_bytes());
+    ok_then_huge
+        .chunks
+        .extend_from_slice(&0xffff_fff0u32.to_be_bytes());
     let d = fmt_open(&fmt_write(p, "tail.nrg", &ok_then_huge.bytes())).unwrap();
-    assert!(d.tracks.len() == 1 && fmt_has_warning(&d, "nrg-chain"), "disc = {d:?}");
+    assert!(
+        d.tracks.len() == 1 && fmt_has_warning(&d, "nrg-chain"),
+        "disc = {d:?}"
+    );
 
     // Offsets outside the file lose their tracks and nothing else.
     let lim = pcm.len() as i64;
@@ -431,22 +602,57 @@ fn nrg_damage() {
     );
     let d = fmt_open(&fmt_write(p, "mixed.nrg", &mixed.bytes())).unwrap();
     check_layout(&d, &[[0, 0, 100]]);
-    assert!(fmt_has_warning(&d, "bad-tracks"), "warnings = {:?}", d.warnings);
+    assert!(
+        fmt_has_warning(&d, "bad-tracks"),
+        "warnings = {:?}",
+        d.warnings
+    );
 
     // An end past the sectors is cut to them, and said to be.
     let mut over = NrgBuilder::new(pcm.clone());
-    over.chunk("DAOX", &dao(true, "", 1, 1, &[dt("", 2352, 7, 0, 0, lim * 1000)]));
+    over.chunk(
+        "DAOX",
+        &dao(true, "", 1, 1, &[dt("", 2352, 7, 0, 0, lim * 1000)]),
+    );
     let d = fmt_open(&fmt_write(p, "over.nrg", &over.bytes())).unwrap();
     check_layout(&d, &[[0, 0, 300]]);
-    assert!(fmt_has_warning(&d, "truncated"), "warnings = {:?}", d.warnings);
+    assert!(
+        fmt_has_warning(&d, "truncated"),
+        "warnings = {:?}",
+        d.warnings
+    );
 
     // A cue table promising more than the file has.
     let mut short = NrgBuilder::new(pcm.clone());
-    short.chunk("CUEX", &cuex(&[ce(1, 1, 1, 0), ce(1, 2, 1, 200), ce(1, 3, 1, 900), ce(1, 0xaa, 1, 999)]));
-    short.chunk("DAOX", &dao(true, "", 1, 3, &[dt("", 2352, 7, 0, 0, 200 * SB), dt("", 2352, 7, 200 * SB, 200 * SB, 300 * SB)]));
+    short.chunk(
+        "CUEX",
+        &cuex(&[
+            ce(1, 1, 1, 0),
+            ce(1, 2, 1, 200),
+            ce(1, 3, 1, 900),
+            ce(1, 0xaa, 1, 999),
+        ]),
+    );
+    short.chunk(
+        "DAOX",
+        &dao(
+            true,
+            "",
+            1,
+            3,
+            &[
+                dt("", 2352, 7, 0, 0, 200 * SB),
+                dt("", 2352, 7, 200 * SB, 200 * SB, 300 * SB),
+            ],
+        ),
+    );
     let d = fmt_open(&fmt_write(p, "short.nrg", &short.bytes())).unwrap();
     check_layout(&d, &[[0, 0, 200], [200, 200, 300]]);
-    assert!(fmt_has_warning(&d, "bad-tracks") && fmt_has_warning(&d, "truncated"), "warnings = {:?}", d.warnings);
+    assert!(
+        fmt_has_warning(&d, "bad-tracks") && fmt_has_warning(&d, "truncated"),
+        "warnings = {:?}",
+        d.warnings
+    );
 
     // Nonsense in a cue table is passed over.
     let mut junk = NrgBuilder::new(pcm.clone());
@@ -467,7 +673,9 @@ fn nrg_damage() {
 
     // A session table that doesn't add up isn't believed.
     let mut silly = NrgBuilder::new(pcm.clone());
-    silly.chunk("DAOX", &dao(true, "", 1, 1, &[dt("", 2352, 7, 0, 0, lim)])).chunk("SINF", &[0xff, 0xff, 0xff, 0xff, 0, 0, 0, 9]);
+    silly
+        .chunk("DAOX", &dao(true, "", 1, 1, &[dt("", 2352, 7, 0, 0, lim)]))
+        .chunk("SINF", &[0xff, 0xff, 0xff, 0xff, 0, 0, 0, 9]);
     let d = fmt_open(&fmt_write(p, "silly.nrg", &silly.bytes())).unwrap();
     assert_eq!(d.sessions, 1);
 
@@ -478,7 +686,9 @@ fn nrg_damage() {
     assert!(e.is(ErrorKind::NoAudio), "err = {e}");
     // A cue table saying audio over sectors too small for it can't be played.
     let mut small = NrgBuilder::new(pcm.clone());
-    small.chunk("CUEX", &cuex(&[ce(1, 1, 1, 0)])).chunk("DAOX", &dao(true, "", 1, 1, &[dt("", 2048, 7, 0, 0, lim)]));
+    small
+        .chunk("CUEX", &cuex(&[ce(1, 1, 1, 0)]))
+        .chunk("DAOX", &dao(true, "", 1, 1, &[dt("", 2048, 7, 0, 0, lim)]));
     let e = fmt_open(&fmt_write(p, "small.nrg", &small.bytes())).unwrap_err();
     assert!(e.is(ErrorKind::NoAudio), "err = {e}");
 }

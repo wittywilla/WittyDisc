@@ -23,7 +23,12 @@ const SMALL_STACK: usize = 256 << 10;
 /// Runs `f` on a thread with [`SMALL_STACK`]; a stack overflow ends the test run, so getting here
 /// at all is the test, and what `f` asserts is the rest.
 fn on_small_stack(f: impl FnOnce() + Send + 'static) {
-    std::thread::Builder::new().stack_size(SMALL_STACK).spawn(f).unwrap().join().expect("the reader stayed within a small stack");
+    std::thread::Builder::new()
+        .stack_size(SMALL_STACK)
+        .spawn(f)
+        .unwrap()
+        .join()
+        .expect("the reader stayed within a small stack");
 }
 
 /// A TOC file whose braces nest a hundred thousand deep: passed over by counting, never by
@@ -55,7 +60,10 @@ fn a_cue_sheet_of_endless_files_and_tracks_is_capped() {
         write(dir.path(), "x.bin", &vec![0u8; 2352 * 4]);
         let mut sheet = String::new();
         for n in 1..=100_000 {
-            sheet.push_str(&format!("FILE \"x.bin\" BINARY\n  TRACK {:02} AUDIO\n    INDEX 01 00:00:00\n", n % 100));
+            sheet.push_str(&format!(
+                "FILE \"x.bin\" BINARY\n  TRACK {:02} AUDIO\n    INDEX 01 00:00:00\n",
+                n % 100
+            ));
         }
         let _ = open(&write(dir.path(), "x.cue", sheet.as_bytes()));
     });
@@ -67,7 +75,8 @@ fn a_clonecd_sheet_of_endless_entries_is_capped() {
     on_small_stack(|| {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "x.img", &vec![0u8; 2352 * 4]);
-        let mut sheet = String::from("[CloneCD]\nVersion=3\n[Disc]\nTocEntries=100000\nSessions=1\n");
+        let mut sheet =
+            String::from("[CloneCD]\nVersion=3\n[Disc]\nTocEntries=100000\nSessions=1\n");
         for i in 0..100_000 {
             sheet.push_str(&format!(
                 "[Entry {i}]\nSession=1\nPoint=0x{:02x}\nADR=0x01\nControl=0x00\nPLBA={i}\n[TRACK {}]\nMODE=0\nINDEX 1={i}\n",
@@ -110,23 +119,35 @@ fn cd_text_of_endless_packs_is_read_flat() {
 #[test]
 fn chd_hunks_that_point_at_each_other_are_damage_not_a_loop() {
     on_small_stack(|| {
-        let img =
-            ChdImage { frames: frames_of(&chd_tone(0, 24)), meta: vec![track_line(1, "AUDIO", 24, 0, "NONE", 0)], ..Default::default() }
-                .build();
+        let img = ChdImage {
+            frames: frames_of(&chd_tone(0, 24)),
+            meta: vec![track_line(1, "AUDIO", 24, 0, "NONE", 0)],
+            ..Default::default()
+        }
+        .build();
         let src: Src = Arc::new(img.clone());
         let mut c = open_chd(src, img.len() as i64).unwrap();
         c.read_tracks().unwrap();
         c.read_map().unwrap();
-        assert!(c.entries.len() >= 2, "the image has {} hunks", c.entries.len());
+        assert!(
+            c.entries.len() >= 2,
+            "the image has {} hunks",
+            c.entries.len()
+        );
         let last = c.entries.len() - 1;
         for (i, e) in c.entries.iter_mut().enumerate() {
             e.kind = 5; // SELF: the hunk is another hunk of this image.
             e.offset = if i == last { 0 } else { i as u64 + 1 };
         }
         let mut buf = vec![0xffu8; c.hunk_bytes * 2];
-        let got = c.read_at(&mut buf, 0).expect("damage is not a failure to read the file");
+        let got = c
+            .read_at(&mut buf, 0)
+            .expect("damage is not a failure to read the file");
         assert_eq!(got, buf.len());
-        assert!(buf.iter().all(|&b| b == 0), "a hunk that never arrives at data reads as silence");
+        assert!(
+            buf.iter().all(|&b| b == 0),
+            "a hunk that never arrives at data reads as silence"
+        );
     });
 }
 
@@ -139,7 +160,15 @@ fn an_mds_claiming_every_session_and_block_it_can_is_bounded() {
         let mut b = mds(
             0x01,
             0,
-            &[MdsTrack { mode: 0xa9, point: 1, stored: 2352, sub: false, start: 0, offset: 0, extra: Some((0, 75)) }],
+            &[MdsTrack {
+                mode: 0xa9,
+                point: 1,
+                stored: 2352,
+                sub: false,
+                start: 0,
+                offset: 0,
+                extra: Some((0, 75)),
+            }],
         );
         b[20..22].copy_from_slice(&99u16.to_le_bytes());
         b[92 + 10] = 255;

@@ -68,8 +68,12 @@ fn footer_name(b: &[u8], footer: u32) -> Option<String> {
     let (at, wide) = (le32(f, 0)? as usize, le32(f, 4)? != 0);
     let rest = b.get(at..)?;
     let name = if wide {
-        let units: Vec<u16> =
-            rest.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).take(1024).collect();
+        let units: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .take_while(|&u| u != 0)
+            .take(1024)
+            .collect();
         String::from_utf16_lossy(&units)
     } else {
         String::from_utf8_lossy(&rest[..rest.iter().take(1024).position(|&c| c == 0)?]).into_owned()
@@ -83,7 +87,10 @@ impl Disc {
         let b = read_sheet(self.fs.as_ref(), path)?;
         let damaged = || Error::wrap(ErrorKind::NotCd, "this MDS file is damaged");
         if b.len() < HEADER_BYTES || &b[..16] != SIGNATURE {
-            return Err(Error::wrap(ErrorKind::NotCd, "this .mds file isn't an Alcohol descriptor"));
+            return Err(Error::wrap(
+                ErrorKind::NotCd,
+                "this .mds file isn't an Alcohol descriptor",
+            ));
         }
         let dvd = le16(&b, 18).ok_or_else(damaged)? >= FIRST_DVD_TYPE;
         let sessions = usize::from(le16(&b, 20).ok_or_else(damaged)?);
@@ -94,26 +101,36 @@ impl Disc {
         let dir = path.parent().unwrap_or(Path::new("."));
         let mut lost = 0;
         for s in 0..sessions {
-            let at = first_session.checked_add((s * SESSION_BYTES) as u32).ok_or_else(damaged)?;
+            let at = first_session
+                .checked_add((s * SESSION_BYTES) as u32)
+                .ok_or_else(damaged)?;
             let sb = block(&b, at, SESSION_BYTES).ok_or_else(damaged)?;
             let session_end = i64::from(le32(sb, 4).ok_or_else(damaged)? as i32);
             let number = i64::from(le16(sb, 8).ok_or_else(damaged)?);
             let blocks = usize::from(sb[10]);
             let first_track = le32(sb, 20).ok_or_else(damaged)?;
             for i in 0..blocks {
-                let at = first_track.checked_add((i * TRACK_BYTES) as u32).ok_or_else(damaged)?;
+                let at = first_track
+                    .checked_add((i * TRACK_BYTES) as u32)
+                    .ok_or_else(damaged)?;
                 let tb = block(&b, at, TRACK_BYTES).ok_or_else(damaged)?;
                 let point = i64::from(tb[4]);
                 if !(1..=MAX_TRACKS).contains(&point) {
                     continue; // a lead-in entry
                 }
-                if self.tracks.len() >= MAX_TRACKS as usize || self.tracks.iter().any(|t| t.number == point) {
+                if self.tracks.len() >= MAX_TRACKS as usize
+                    || self.tracks.iter().any(|t| t.number == point)
+                {
                     lost += 1;
                     continue;
                 }
                 let stored = i64::from(le16(tb, 16).ok_or_else(damaged)?);
                 let sub = tb[1] != 0;
-                let sector = if sub { stored - SUBCHANNEL_BYTES } else { stored };
+                let sector = if sub {
+                    stored - SUBCHANNEL_BYTES
+                } else {
+                    stored
+                };
                 let Some(mode) = mds_mode(tb[0], sector) else {
                     lost += 1;
                     continue;
@@ -122,7 +139,10 @@ impl Disc {
                 let offset = le64(tb, 40).ok_or_else(damaged)?;
                 let extra = le32(tb, 12).ok_or_else(damaged)?;
                 let (mut pregap, length) = match block(&b, extra, 8) {
-                    Some(e) if extra != 0 => (i64::from(le32(e, 0).unwrap_or(0)), i64::from(le32(e, 4).unwrap_or(0))),
+                    Some(e) if extra != 0 => (
+                        i64::from(le32(e, 0).unwrap_or(0)),
+                        i64::from(le32(e, 4).unwrap_or(0)),
+                    ),
                     _ if dvd => (0, session_end - start),
                     _ => {
                         lost += 1;
@@ -133,7 +153,11 @@ impl Disc {
                     pregap = 0; // track 1's two seconds before LBA 0 are never in the file
                 }
                 let index0 = start - pregap;
-                if index0 < 0 || length <= 0 || start + length > MAX_DISC_SECTORS || i64::try_from(offset).is_err() {
+                if index0 < 0
+                    || length <= 0
+                    || start + length > MAX_DISC_SECTORS
+                    || i64::try_from(offset).is_err()
+                {
                     lost += 1;
                     continue;
                 }
@@ -142,8 +166,14 @@ impl Disc {
                     lost += 1;
                     continue;
                 };
-                let file = if name.starts_with("*.") { with_ext(path, &name[1..]) } else { resolve_beside(self.fs.as_ref(), dir, &name)? };
-                let (src, size) = self.file(&file).map_err(|e| e.context(format!("can't read {}", quote(&base_name(&file)))))?;
+                let file = if name.starts_with("*.") {
+                    with_ext(path, &name[1..])
+                } else {
+                    resolve_beside(self.fs.as_ref(), dir, &name)?
+                };
+                let (src, size) = self
+                    .file(&file)
+                    .map_err(|e| e.context(format!("can't read {}", quote(&base_name(&file)))))?;
                 let have = (size - offset as i64).max(0) / stored;
                 let audio = mode == "AUDIO";
                 self.add_extent(Extent {
@@ -157,7 +187,11 @@ impl Disc {
                     ..Extent::default()
                 });
                 if have < pregap + length {
-                    self.warn("truncated", "This image is shorter than its descriptor says: a track ends early.".into());
+                    self.warn(
+                        "truncated",
+                        "This image is shorter than its descriptor says: a track ends early."
+                            .into(),
+                    );
                 }
                 self.tracks.push(Track {
                     number: point,
@@ -178,7 +212,10 @@ impl Disc {
             self.warn("bad-tracks", format!("{lost} tracks in this MDS file made no sense or aren't read, and were left out."));
         }
         if self.tracks.is_empty() {
-            return Err(Error::wrap(ErrorKind::NotCd, "this MDS file lists no tracks"));
+            return Err(Error::wrap(
+                ErrorKind::NotCd,
+                "this MDS file lists no tracks",
+            ));
         }
         let name = base_name(path);
         self.text.title = name[..name.len() - crate::disc::ext_of_str(&name).len()].to_string();

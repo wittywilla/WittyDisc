@@ -7,7 +7,8 @@
 //! beside itself, and a damaged image gives a smaller disc or a clear error, never a crash.
 
 use crate::{
-    Disc, Error, ErrorKind, Extent, FRAMES_PER_SECOND, MAX_DISC_SECTORS, MAX_INDEXES, MAX_SECTORS, MAX_TRACKS, Result, SECTOR_BYTES, Text, Track, Warning,
+    Disc, Error, ErrorKind, Extent, FRAMES_PER_SECOND, MAX_DISC_SECTORS, MAX_INDEXES, MAX_SECTORS,
+    MAX_TRACKS, Result, SECTOR_BYTES, Text, Track, Warning,
     fs::{Fs, Src},
 };
 use std::{
@@ -19,23 +20,34 @@ use std::{
 /// Whether a name marks a CD image's sheet or container (.cue .toc .ccd .nrg .chd). .iso, .img and
 /// .bin may be one too, which only opening them tells.
 pub fn is_image_name(name: &str) -> bool {
-    matches!(ext_of_str(name).to_lowercase().as_str(), ".cue" | ".toc" | ".ccd" | ".nrg" | ".chd" | ".mds")
+    matches!(
+        ext_of_str(name).to_lowercase().as_str(),
+        ".cue" | ".toc" | ".ccd" | ".nrg" | ".chd" | ".mds"
+    )
 }
 
 /// Whether a file with this name might be a bare image with no sheet (.iso .img .bin): sectors of
 /// data, or CD audio.
 pub fn may_be_raw(name: &str) -> bool {
-    matches!(ext_of_str(name).to_lowercase().as_str(), ".iso" | ".img" | ".bin")
+    matches!(
+        ext_of_str(name).to_lowercase().as_str(),
+        ".iso" | ".img" | ".bin"
+    )
 }
 
 /// The first of these that is there and isn't a folder.
 pub(crate) fn first_existing(fs: &dyn Fs, paths: &[PathBuf]) -> Option<PathBuf> {
-    paths.iter().find(|p| fs.stat(p).is_ok_and(|m| !m.is_dir)).cloned()
+    paths
+        .iter()
+        .find(|p| fs.stat(p).is_ok_and(|m| !m.is_dir))
+        .cloned()
 }
 
 /// Go's `filepath.Ext` of a name: from the last dot of its last part, dot included, or "".
 pub(crate) fn ext_of_str(name: &str) -> &str {
-    let last = name.rfind(['/', std::path::MAIN_SEPARATOR]).map_or(0, |i| i + 1);
+    let last = name
+        .rfind(['/', std::path::MAIN_SEPARATOR])
+        .map_or(0, |i| i + 1);
     match name[last..].rfind('.') {
         Some(i) => &name[last + i..],
         None => "",
@@ -44,13 +56,18 @@ pub(crate) fn ext_of_str(name: &str) -> &str {
 
 /// Go's `filepath.Ext` of a path.
 pub(crate) fn ext_of(path: &Path) -> String {
-    path.file_name().map(|n| ext_of_str(&n.to_string_lossy()).to_string()).unwrap_or_default()
+    path.file_name()
+        .map(|n| ext_of_str(&n.to_string_lossy()).to_string())
+        .unwrap_or_default()
 }
 
 /// The path with its extension swapped for `ext`: Go's `strings.TrimSuffix(path,
 /// filepath.Ext(path)) + ext`.
 pub(crate) fn with_ext(path: &Path, ext: &str) -> PathBuf {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let stem = &name[..name.len() - ext_of_str(&name).len()];
     path.with_file_name(format!("{stem}{ext}"))
 }
@@ -108,7 +125,9 @@ impl Disc {
     /// .iso opens through the .ccd, .cue, .toc or .mds beside it, and alone is read as bare sectors.
     /// [`Disc::open_audio`] is for a caller that wants music.
     pub fn open(fs: Arc<dyn Fs>, path: &Path) -> Result<Disc> {
-        let meta = fs.stat(path).map_err(|e| Error::from(e).context("can't read this disc image"))?;
+        let meta = fs
+            .stat(path)
+            .map_err(|e| Error::from(e).context("can't read this disc image"))?;
         if meta.is_dir {
             return Err(Error::bare(ErrorKind::NotCd));
         }
@@ -122,13 +141,21 @@ impl Disc {
             ".mds" => d.read_mds(path)?,
             ".mdf" => {
                 // Alcohol's sheet is the .mds beside it; the .mdf alone is bare sectors
-                match first_existing(fs.as_ref(), &[with_ext(path, ".mds"), with_ext(path, ".MDS")]) {
+                match first_existing(
+                    fs.as_ref(),
+                    &[with_ext(path, ".mds"), with_ext(path, ".MDS")],
+                ) {
                     Some(sheet) => return Disc::open(fs, &sheet),
                     None => d.read_bare(path)?,
                 }
             }
             ".iso" | ".img" | ".bin" => {
-                let siblings = [with_ext(path, ".ccd"), with_ext(path, ".cue"), with_ext(path, ".toc"), with_ext(path, ".mds")];
+                let siblings = [
+                    with_ext(path, ".ccd"),
+                    with_ext(path, ".cue"),
+                    with_ext(path, ".toc"),
+                    with_ext(path, ".mds"),
+                ];
                 if let Some(sibling) = first_existing(fs.as_ref(), &siblings) {
                     return Disc::open(fs, &sibling);
                 }
@@ -155,12 +182,19 @@ impl Disc {
         if self.warnings.iter().any(|w| w.code == code) {
             return;
         }
-        self.warnings.push(Warning { code: code.to_string(), message });
+        self.warnings.push(Warning {
+            code: code.to_string(),
+            message,
+        });
     }
 
     /// Records a run of sectors. Anything past the limit is left out.
     pub(crate) fn add_extent(&mut self, mut e: Extent) {
-        let limit = if e.data { MAX_DISC_SECTORS } else { MAX_SECTORS };
+        let limit = if e.data {
+            MAX_DISC_SECTORS
+        } else {
+            MAX_SECTORS
+        };
         if e.lba < 0 || e.lba >= limit || e.sectors <= 0 {
             return;
         }
@@ -179,10 +213,14 @@ impl Disc {
         }
         let meta = self.fs.stat(path)?;
         if !meta.is_file {
-            return Err(Error::other(format!("{} isn't a file", quote(&base_name(path)))));
+            return Err(Error::other(format!(
+                "{} isn't a file",
+                quote(&base_name(path))
+            )));
         }
         let src = self.fs.open(path)?;
-        self.files.insert(path.to_path_buf(), (src.clone(), meta.len));
+        self.files
+            .insert(path.to_path_buf(), (src.clone(), meta.len));
         Ok((src, i64::try_from(meta.len).unwrap_or(i64::MAX)))
     }
 
@@ -203,7 +241,10 @@ impl Disc {
 
     /// The size of the files the image is made of.
     pub fn total_bytes(&self) -> i64 {
-        self.files.values().map(|(_, size)| i64::try_from(*size).unwrap_or(i64::MAX)).fold(0, i64::saturating_add)
+        self.files
+            .values()
+            .map(|(_, size)| i64::try_from(*size).unwrap_or(i64::MAX))
+            .fold(0, i64::saturating_add)
     }
 
     /// The sector after the last audio track.
@@ -214,8 +255,18 @@ impl Disc {
     /// Playing time, track 1 index 1 to the last track's end. A hidden track is left out, as a
     /// player would.
     pub fn duration_sec(&self) -> f64 {
-        let sectors: i64 =
-            self.audio_tracks().iter().enumerate().map(|(i, t)| if i == 0 { t.end - t.start } else { t.end - t.pregap }).sum();
+        let sectors: i64 = self
+            .audio_tracks()
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                if i == 0 {
+                    t.end - t.start
+                } else {
+                    t.end - t.pregap
+                }
+            })
+            .sum();
         sectors as f64 / FRAMES_PER_SECOND as f64
     }
 
@@ -228,7 +279,11 @@ impl Disc {
         let mut tracks: Vec<Track> = Vec::with_capacity(self.tracks.len().min(MAX_TRACKS as usize));
         let (mut lost, mut cut) = (0, 0);
         for mut t in std::mem::take(&mut self.tracks) {
-            t.end = t.end.min(if t.audio { MAX_SECTORS } else { MAX_DISC_SECTORS });
+            t.end = t.end.min(if t.audio {
+                MAX_SECTORS
+            } else {
+                MAX_DISC_SECTORS
+            });
             if t.pregap > t.start || t.pregap < 0 {
                 t.pregap = t.start;
             }
@@ -280,7 +335,10 @@ impl Disc {
             );
         }
         if self.tracks.is_empty() {
-            return Err(Error::wrap(ErrorKind::NotCd, "its table of contents lists no usable tracks"));
+            return Err(Error::wrap(
+                ErrorKind::NotCd,
+                "its table of contents lists no usable tracks",
+            ));
         }
         if self.sessions == 0 {
             self.sessions = 1;
@@ -289,9 +347,16 @@ impl Disc {
             return Ok(()); // a data disc: what is left is all about audio
         }
         if !self.clip_to_audio() {
-            return Err(Error::other("the audio this image's table of contents points at is missing, so it can't be played"));
+            return Err(Error::other(
+                "the audio this image's table of contents points at is missing, so it can't be played",
+            ));
         }
-        let data: Vec<i64> = self.tracks.iter().filter(|t| !t.audio).map(|t| t.number).collect();
+        let data: Vec<i64> = self
+            .tracks
+            .iter()
+            .filter(|t| !t.audio)
+            .map(|t| t.number)
+            .collect();
         for n in data {
             self.warn("data-track", format!("Track {n} is a data track (a CD-Extra or mixed-mode disc). It is listed but not played."));
         }

@@ -58,7 +58,12 @@ fn engine_has_no_network_code() {
                 continue;
             }
             for w in forbidden {
-                assert!(!line.contains(w), "{}:{}: network code ({w}): {line}", f.display(), n + 1);
+                assert!(
+                    !line.contains(w),
+                    "{}:{}: network code ({w}): {line}",
+                    f.display(),
+                    n + 1
+                );
             }
         }
     }
@@ -79,7 +84,19 @@ fn engine_has_no_network_code() {
     assert_eq!(deps, ["miniz_oxide", "serde", "sha1", "base64"]);
     let runtime = toml.split("[dev-dependencies]").next().unwrap();
     for bad in [
-        "ureq", "reqwest", "hyper", "tokio", "http", "curl", "attohttpc", "isahc", "surf", "socket2", "mio", "rustls", "openssl",
+        "ureq",
+        "reqwest",
+        "hyper",
+        "tokio",
+        "http",
+        "curl",
+        "attohttpc",
+        "isahc",
+        "surf",
+        "socket2",
+        "mio",
+        "rustls",
+        "openssl",
         "native-tls",
     ] {
         assert!(!runtime.contains(bad), "Cargo.toml mentions {bad}");

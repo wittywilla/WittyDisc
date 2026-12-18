@@ -12,14 +12,17 @@
 //! frames is big-endian whatever the machine.
 
 use crate::{
-    Disc, Error, ErrorKind, Extent, MAX_DISC_SECTORS, MAX_SECTORS, MAX_TRACKS, Result, SAMPLE_BYTES, SECTOR_BYTES, Subcode, Track,
+    Disc, Error, ErrorKind, Extent, MAX_DISC_SECTORS, MAX_SECTORS, MAX_TRACKS, Result,
+    SAMPLE_BYTES, SECTOR_BYTES, Subcode, Track,
     bits::FlacBits,
     cdtext::printable,
     flac::dec::{FlacScratch, decode_flac_frame},
     fs::{ReadAt, Src},
     lzma::LzmaDecoder,
 };
-use miniz_oxide::inflate::core::{DecompressorOxide, decompress, inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF};
+use miniz_oxide::inflate::core::{
+    DecompressorOxide, decompress, inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
+};
 use std::{
     collections::HashSet,
     io,
@@ -191,8 +194,13 @@ fn be16(b: &[u8], at: usize) -> u16 {
 impl Disc {
     pub(crate) fn read_chd(&mut self, path: &Path) -> Result<()> {
         self.format = "chd".into();
-        let base = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let (f, size) = self.file(path).map_err(|e| e.context(format!("can't read {base:?}")))?;
+        let base = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let (f, size) = self
+            .file(path)
+            .map_err(|e| e.context(format!("can't read {base:?}")))?;
         let mut c = open_chd(f, size)?;
         let tracks = c.read_tracks()?;
         c.read_map()?;
@@ -218,14 +226,28 @@ impl Disc {
         let src: Src = c.clone();
         for t in tracks {
             let audio = t.kind == "AUDIO";
-            let mode = chd_mode(&t.kind).map(str::to_string).unwrap_or_else(|| t.kind.clone());
-            let mut tr = Track { number: t.number, audio, mode, pregap: lba, session: 1, ..Track::default() };
+            let mode = chd_mode(&t.kind)
+                .map(str::to_string)
+                .unwrap_or_else(|| t.kind.clone());
+            let mut tr = Track {
+                number: t.number,
+                audio,
+                mode,
+                pregap: lba,
+                session: 1,
+                ..Track::default()
+            };
             let mut first = lba; // where the file's frames for this track go
             if t.pregap_stored {
                 tr.start = lba + t.pregap.min(t.frames);
             } else {
                 if t.pregap > 0 {
-                    self.add_extent(Extent { lba, sectors: t.pregap, data: !audio, ..Extent::default() });
+                    self.add_extent(Extent {
+                        lba,
+                        sectors: t.pregap,
+                        data: !audio,
+                        ..Extent::default()
+                    });
                 }
                 tr.start = lba + t.pregap;
                 first = tr.start;
@@ -245,7 +267,12 @@ impl Disc {
             }
             tr.end = first + t.frames;
             if t.postgap > 0 {
-                self.add_extent(Extent { lba: tr.end, sectors: t.postgap, data: !audio, ..Extent::default() });
+                self.add_extent(Extent {
+                    lba: tr.end,
+                    sectors: t.postgap,
+                    data: !audio,
+                    ..Extent::default()
+                });
                 tr.end += t.postgap;
             }
             lba = tr.end;
@@ -254,8 +281,17 @@ impl Disc {
             graphics = graphics || !t.sub_type.is_empty() && t.sub_type != "NONE";
         }
         if graphics {
-            let g = ChdGraphics { extents: self.extents.clone(), c };
-            let sub = Subcode { src: Arc::new(g), offset: 0, stride: SUB_BYTES, first: 0, size: MAX_SECTORS * SUB_BYTES };
+            let g = ChdGraphics {
+                extents: self.extents.clone(),
+                c,
+            };
+            let sub = Subcode {
+                src: Arc::new(g),
+                offset: 0,
+                stride: SUB_BYTES,
+                first: 0,
+                size: MAX_SECTORS * SUB_BYTES,
+            };
             self.has_graphics = sub.looks_like_graphics();
             self.sub = if self.has_graphics { Some(sub) } else { None };
         }
@@ -292,7 +328,9 @@ pub(crate) struct ChdGraphics {
 
 impl ReadAt for ChdGraphics {
     fn read_at(&self, p: &mut [u8], off: u64) -> io::Result<usize> {
-        let Ok(mut off) = i64::try_from(off) else { return Ok(0) };
+        let Ok(mut off) = i64::try_from(off) else {
+            return Ok(0);
+        };
         let mut p = p;
         let mut done = 0;
         while !p.is_empty() {
@@ -300,7 +338,12 @@ impl ReadAt for ChdGraphics {
             let n = p.len().min((SUB_BYTES - skip) as usize);
             let (head, rest) = p.split_at_mut(n);
             match extent_at(&self.extents, lba) {
-                Some(Extent { src: Some(_), offset, lba: e_lba, .. }) => {
+                Some(Extent {
+                    src: Some(_),
+                    offset,
+                    lba: e_lba,
+                    ..
+                }) => {
                     let at = offset + (lba - e_lba) * FRAME_BYTES + SECTOR_BYTES + skip;
                     self.c.read_at(head, at as u64)?;
                 }
@@ -319,17 +362,25 @@ pub(crate) fn open_chd(r: Src, size: i64) -> Result<ChdFile> {
     let mut h = [0u8; HEADER_BYTES];
     let n = r.read_at(&mut h, 0).map_err(read_error)?;
     if n < 16 || &h[..8] != b"MComprHD" {
-        return Err(Error::wrap(ErrorKind::NotCd, "this .chd file isn't really a CHD image"));
+        return Err(Error::wrap(
+            ErrorKind::NotCd,
+            "this .chd file isn't really a CHD image",
+        ));
     }
     let v = be32(&h, 12);
     if v != 5 {
         return Err(Error::wrap(
             ErrorKind::Unsupported,
-            format!("it is a version {v} CHD and only version 5 is read. Running chdman's copy command on it makes a version 5 file"),
+            format!(
+                "it is a version {v} CHD and only version 5 is read. Running chdman's copy command on it makes a version 5 file"
+            ),
         ));
     }
     if n < HEADER_BYTES || be32(&h, 8) != HEADER_BYTES as u32 {
-        return Err(Error::wrap(ErrorKind::NotCd, "this CHD image's header is damaged"));
+        return Err(Error::wrap(
+            ErrorKind::NotCd,
+            "this CHD image's header is damaged",
+        ));
     }
     let mut codecs = [0u32; 4];
     for (i, c) in codecs.iter_mut().enumerate() {
@@ -341,7 +392,10 @@ pub(crate) fn open_chd(r: Src, size: i64) -> Result<ChdFile> {
     let hunk = be32(&h, 56);
     let unit = be32(&h, 60);
     if map_off >= size as u64 || meta_off >= size as u64 {
-        return Err(Error::wrap(ErrorKind::NotCd, "this CHD image's header is damaged"));
+        return Err(Error::wrap(
+            ErrorKind::NotCd,
+            "this CHD image's header is damaged",
+        ));
     }
     let mut c = ChdFile {
         r,
@@ -379,8 +433,14 @@ fn parse_chd_track(s: &str) -> Option<ChdTrack> {
     let (mut have_track, mut have_frames) = (false, false);
     let s = s.split('\0').next().unwrap_or("");
     for field in s.split_whitespace() {
-        let Some((key, val)) = field.split_once(':') else { continue };
-        let num = val.parse::<i64>().ok().filter(|v| (0..=MAX_DISC_SECTORS).contains(v)).unwrap_or(-1);
+        let Some((key, val)) = field.split_once(':') else {
+            continue;
+        };
+        let num = val
+            .parse::<i64>()
+            .ok()
+            .filter(|v| (0..=MAX_DISC_SECTORS).contains(v))
+            .unwrap_or(-1);
         match key {
             "TRACK" => (t.number, have_track) = (num, num > 0),
             "TYPE" => t.kind = printable(val),
@@ -434,12 +494,21 @@ impl ChdFile {
         }
         if tracks.is_empty() {
             if gdrom {
-                return Err(Error::wrap(ErrorKind::Unsupported, "this is an image of a GD-ROM rather than a CD"));
+                return Err(Error::wrap(
+                    ErrorKind::Unsupported,
+                    "this is an image of a GD-ROM rather than a CD",
+                ));
             }
-            return Err(Error::wrap(ErrorKind::NotCd, "this CHD image lists no CD tracks, so it holds a hard disk or something else"));
+            return Err(Error::wrap(
+                ErrorKind::NotCd,
+                "this CHD image lists no CD tracks, so it holds a hard disk or something else",
+            ));
         }
         if self.hunk_bytes == 0 {
-            return Err(Error::wrap(ErrorKind::NotCd, "this CHD image's sizes don't make sense for a CD"));
+            return Err(Error::wrap(
+                ErrorKind::NotCd,
+                "this CHD image's sizes don't make sense for a CD",
+            ));
         }
         tracks.sort_by_key(|t| t.number);
         Ok(tracks)
@@ -491,17 +560,30 @@ impl ChdFile {
     fn read_plain_map(&mut self) -> Result<()> {
         let need = self.hunks as i64 * 4;
         if need > self.size - self.map_off {
-            return Err(Error::wrap(ErrorKind::NotCd, "this CHD image's map is cut short"));
+            return Err(Error::wrap(
+                ErrorKind::NotCd,
+                "this CHD image's map is cut short",
+            ));
         }
         let mut b = vec![0u8; need as usize];
-        self.r.read_at(&mut b, self.map_off as u64).map_err(read_error)?;
+        self.r
+            .read_at(&mut b, self.map_off as u64)
+            .map_err(read_error)?;
         self.entries = (0..self.hunks)
             .map(|i| {
                 let v = be32(&b, i * 4);
                 if v == 0 {
-                    ChdEntry { kind: ZERO, ..ChdEntry::default() }
+                    ChdEntry {
+                        kind: ZERO,
+                        ..ChdEntry::default()
+                    }
                 } else {
-                    ChdEntry { kind: STORED, offset: u64::from(v) * self.hunk_bytes as u64, length: self.hunk_bytes as u32, crc: 0 }
+                    ChdEntry {
+                        kind: STORED,
+                        offset: u64::from(v) * self.hunk_bytes as u64,
+                        length: self.hunk_bytes as u32,
+                        crc: 0,
+                    }
                 }
             })
             .collect();
@@ -513,14 +595,21 @@ impl ChdFile {
     /// the lot says whether it came out right.
     fn read_compressed_map(&mut self) -> Result<()> {
         let mut h = [0u8; 16];
-        let n = self.r.read_at(&mut h, self.map_off as u64).map_err(read_error)?;
+        let n = self
+            .r
+            .read_at(&mut h, self.map_off as u64)
+            .map_err(read_error)?;
         if n < 16 {
-            return Err(Error::wrap(ErrorKind::NotCd, "this CHD image's map is cut short"));
+            return Err(Error::wrap(
+                ErrorKind::NotCd,
+                "this CHD image's map is cut short",
+            ));
         }
         let map_bytes = be32(&h, 0);
         let first = u64::from(be16(&h, 4)) << 32 | u64::from(be32(&h, 6));
         let want = be16(&h, 10);
-        let (length_bits, self_bits, parent_bits) = (u32::from(h[12]), u32::from(h[13]), u32::from(h[14]));
+        let (length_bits, self_bits, parent_bits) =
+            (u32::from(h[12]), u32::from(h[13]), u32::from(h[14]));
         if map_bytes > MAX_MAP
             || i64::from(map_bytes) > self.size - self.map_off - 16
             || length_bits > 24
@@ -530,10 +619,14 @@ impl ChdFile {
             return Err(bad_map());
         }
         let mut raw = vec![0u8; map_bytes as usize];
-        self.r.read_at(&mut raw, self.map_off as u64 + 16).map_err(read_error)?;
+        self.r
+            .read_at(&mut raw, self.map_off as u64 + 16)
+            .map_err(read_error)?;
         let mut br = FlacBits::new(&raw);
 
-        let Some(tree) = read_huffman_rle(&mut br) else { return Err(bad_map()) };
+        let Some(tree) = read_huffman_rle(&mut br) else {
+            return Err(bad_map());
+        };
         let mut entries = vec![ChdEntry::default(); self.hunks];
         let mut last = 0u8;
         let mut repeat = 0usize;
@@ -543,16 +636,22 @@ impl ChdFile {
                 repeat -= 1;
                 continue;
             }
-            let Some(v) = tree.decode(&mut br) else { return Err(bad_map()) };
+            let Some(v) = tree.decode(&mut br) else {
+                return Err(bad_map());
+            };
             match v as u8 {
                 RLE_SMALL => {
-                    let Some(n) = tree.decode(&mut br) else { return Err(bad_map()) };
+                    let Some(n) = tree.decode(&mut br) else {
+                        return Err(bad_map());
+                    };
                     e.kind = last;
                     repeat = 2 + n;
                 }
                 RLE_LARGE => {
                     let (a, b) = (tree.decode(&mut br), tree.decode(&mut br));
-                    let (Some(a), Some(b)) = (a, b) else { return Err(bad_map()) };
+                    let (Some(a), Some(b)) = (a, b) else {
+                        return Err(bad_map());
+                    };
                     e.kind = last;
                     repeat = 2 + 16 + (a << 4) + b;
                 }
@@ -649,7 +748,11 @@ const fn crc_table() -> [u16; 256] {
         let mut c = (i as u16) << 8;
         let mut b = 0;
         while b < 8 {
-            c = if c & 0x8000 != 0 { (c << 1) ^ 0x1021 } else { c << 1 };
+            c = if c & 0x8000 != 0 {
+                (c << 1) ^ 0x1021
+            } else {
+                c << 1
+            };
             b += 1;
         }
         t[i] = c;
@@ -662,7 +765,9 @@ static CRC_TABLE: [u16; 256] = crc_table();
 
 /// Continues a CRC-16 of the kind CHD uses; a new one starts from 0xffff.
 pub(crate) fn crc_chd(c: u16, b: &[u8]) -> u16 {
-    b.iter().fold(c, |c, &v| (c << 8) ^ CRC_TABLE[usize::from((c >> 8) as u8 ^ v)])
+    b.iter().fold(c, |c, &v| {
+        (c << 8) ^ CRC_TABLE[usize::from((c >> 8) as u8 ^ v)]
+    })
 }
 
 /// Decodes CHD's Huffman codes through a table of every possible next few bits. Each entry holds
@@ -708,7 +813,10 @@ impl Huffman {
             let v = (sym as u16) << 5 | u16::from(l);
             table[from as usize..to as usize].fill(v);
         }
-        Some(Huffman { table, bits: max_bits })
+        Some(Huffman {
+            table,
+            bits: max_bits,
+        })
     }
 
     /// Reads one symbol, and is `None` for a code that doesn't exist.
@@ -809,7 +917,9 @@ impl ReadAt for ChdFile {
     /// Reads the frames as they are stored: big-endian audio and subcode. Damage reads as
     /// silence, and only a real failure to read the file comes back as an error.
     fn read_at(&self, p: &mut [u8], off: u64) -> io::Result<usize> {
-        let Ok(mut off) = i64::try_from(off) else { return Ok(0) };
+        let Ok(mut off) = i64::try_from(off) else {
+            return Ok(0);
+        };
         if off >= self.logical {
             return Ok(0);
         }
@@ -834,7 +944,12 @@ impl ReadAt for ChdFile {
 impl ChdFile {
     /// Finds a hunk's slot in the cache, reading the hunk if it isn't there.
     fn hunk(&self, st: &mut State, n: usize) -> io::Result<usize> {
-        let State { cache, clock, comp, scratch } = st;
+        let State {
+            cache,
+            clock,
+            comp,
+            scratch,
+        } = st;
         let mut slot = 0;
         for i in 0..cache.len() {
             if cache[i].num == Some(n) {
@@ -863,7 +978,13 @@ impl ChdFile {
     }
 
     /// Fills `dst` with hunk `n`.
-    fn decode(&self, n: usize, dst: &mut [u8], comp: &mut Vec<u8>, sc: &mut Scratch) -> Result<(), Fail> {
+    fn decode(
+        &self,
+        n: usize,
+        dst: &mut [u8],
+        comp: &mut Vec<u8>,
+        sc: &mut Scratch,
+    ) -> Result<(), Fail> {
         let mut e = self.entries[n];
         let mut hops = 0;
         while e.kind == SELF {
@@ -884,7 +1005,8 @@ impl ChdFile {
                 self.read_bytes(dst, e.offset)?;
             }
             TYPE0..=TYPE3 => {
-                if e.offset > self.size as u64 || self.size as u64 - e.offset < u64::from(e.length) {
+                if e.offset > self.size as u64 || self.size as u64 - e.offset < u64::from(e.length)
+                {
                     return Err(Fail::Damaged); // before any memory is set aside for it
                 }
                 if e.length as usize > comp.len() {
@@ -922,7 +1044,11 @@ impl ChdFile {
 
 /// Makes room for a hunk's sectors and subcode, which are compressed separately and put back
 /// together afterwards.
-fn frame_buffers<'a>(sectors: &'a mut Vec<u8>, sub: &'a mut Vec<u8>, frames: usize) -> (&'a mut [u8], &'a mut [u8]) {
+fn frame_buffers<'a>(
+    sectors: &'a mut Vec<u8>,
+    sub: &'a mut Vec<u8>,
+    frames: usize,
+) -> (&'a mut [u8], &'a mut [u8]) {
     let (a, b) = (frames * SECTOR_BYTES as usize, frames * SUB_BYTES as usize);
     if sectors.len() < a {
         sectors.resize(a, 0);
@@ -934,7 +1060,11 @@ fn frame_buffers<'a>(sectors: &'a mut Vec<u8>, sub: &'a mut Vec<u8>, frames: usi
 }
 
 fn join_frames(dst: &mut [u8], sectors: &[u8], sub: &[u8]) {
-    let (sb, ub, fb) = (SECTOR_BYTES as usize, SUB_BYTES as usize, FRAME_BYTES as usize);
+    let (sb, ub, fb) = (
+        SECTOR_BYTES as usize,
+        SUB_BYTES as usize,
+        FRAME_BYTES as usize,
+    );
     for i in 0..sectors.len() / sb {
         dst[i * fb..i * fb + sb].copy_from_slice(&sectors[i * sb..(i + 1) * sb]);
         dst[i * fb + sb..(i + 1) * fb].copy_from_slice(&sub[i * ub..(i + 1) * ub]);
@@ -949,24 +1079,38 @@ fn inflate_to(state: &mut DecompressorOxide, dst: &mut [u8], src: &[u8]) -> Resu
     }
     state.init();
     let (_, _, written) = decompress(state, src, dst, 0, TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
-    if written == dst.len() { Ok(()) } else { Err(Fail::Damaged) }
+    if written == dst.len() {
+        Ok(())
+    } else {
+        Err(Fail::Damaged)
+    }
 }
 
 impl Scratch {
     /// Undoes one hunk's compression. It says whether the hunk's checksum can be tested
     /// afterwards.
-    pub(crate) fn decompress(&mut self, codec: u32, src: &[u8], dst: &mut [u8]) -> Result<bool, Fail> {
+    pub(crate) fn decompress(
+        &mut self,
+        codec: u32,
+        src: &[u8],
+        dst: &mut [u8],
+    ) -> Result<bool, Fail> {
         match codec {
             CDLZ | CDZL => self.decompress_cd(codec, src, dst),
             CDFL => self.decompress_cdfl(src, dst).map(|()| true),
             ZLIB => inflate_to(&mut self.inflate, dst, src).map(|()| true),
             LZMA => {
-                self.lz.decode(dst, src, 3, 0, 2).map_err(|_| Fail::Damaged)?;
+                self.lz
+                    .decode(dst, src, 3, 0, 2)
+                    .map_err(|_| Fail::Damaged)?;
                 Ok(true)
             }
             FLAC => {
                 // A first letter says which way round the samples were taken.
-                if src.is_empty() || (src[0] != b'L' && src[0] != b'B') || !dst.len().is_multiple_of(SAMPLE_BYTES as usize) {
+                if src.is_empty()
+                    || (src[0] != b'L' && src[0] != b'B')
+                    || !dst.len().is_multiple_of(SAMPLE_BYTES as usize)
+                {
                     return Err(Fail::Damaged);
                 }
                 self.flac_into(dst, &src[1..], src[0] == b'B')?;
@@ -1007,7 +1151,9 @@ impl Scratch {
         }
         let (sectors, sub) = frame_buffers(&mut self.sectors, &mut self.sub, frames);
         if codec == CDLZ {
-            self.lz.decode(sectors, &src[head..head + base], 3, 0, 2).map_err(|_| Fail::Damaged)?;
+            self.lz
+                .decode(sectors, &src[head..head + base], 3, 0, 2)
+                .map_err(|_| Fail::Damaged)?;
         } else {
             inflate_to(&mut self.inflate, sectors, &src[head..head + base])?;
         }
@@ -1019,9 +1165,17 @@ impl Scratch {
     /// Handles sectors as FLAC, with the subcode straight after the last frame. Which is why the
     /// decoder has to say where a frame stops.
     fn decompress_cdfl(&mut self, src: &[u8], dst: &mut [u8]) -> Result<(), Fail> {
-        let (sectors, sub) = frame_buffers(&mut self.sectors, &mut self.sub, dst.len() / FRAME_BYTES as usize);
+        let (sectors, sub) = frame_buffers(
+            &mut self.sectors,
+            &mut self.sub,
+            dst.len() / FRAME_BYTES as usize,
+        );
         let used = Self::flac_frames(&mut self.flac, sectors, src, true)?;
-        inflate_to(&mut self.inflate, sub, src.get(used..).ok_or(Fail::Damaged)?)?;
+        inflate_to(
+            &mut self.inflate,
+            sub,
+            src.get(used..).ok_or(Fail::Damaged)?,
+        )?;
         join_frames(dst, sectors, sub);
         Ok(())
     }
@@ -1031,7 +1185,12 @@ impl Scratch {
     }
 
     /// Decodes FLAC frames until `dst` is full, and says how many bytes they took.
-    fn flac_frames(flac: &mut FlacScratch, dst: &mut [u8], src: &[u8], big_endian: bool) -> Result<usize, Fail> {
+    fn flac_frames(
+        flac: &mut FlacScratch,
+        dst: &mut [u8],
+        src: &[u8],
+        big_endian: bool,
+    ) -> Result<usize, Fail> {
         let mut at = 0usize;
         let mut dst = dst;
         let sb = SAMPLE_BYTES as usize;
@@ -1039,10 +1198,16 @@ impl Scratch {
             let rest = src.get(at..).ok_or(Fail::Damaged)?;
             let (h, n) = decode_flac_frame(rest, flac).map_err(|_| Fail::Damaged)?;
             let m = h.blocks.min(dst.len() / sb);
-            let (Some(l), Some(r)) = (flac.l.get(..m), flac.r.get(..m)) else { return Err(Fail::Damaged) };
+            let (Some(l), Some(r)) = (flac.l.get(..m), flac.r.get(..m)) else {
+                return Err(Fail::Damaged);
+            };
             for (i, (&l, &r)) in l.iter().zip(r).enumerate() {
                 let (l, r) = (l as u16, r as u16);
-                let (l, r) = if big_endian { (l.to_be_bytes(), r.to_be_bytes()) } else { (l.to_le_bytes(), r.to_le_bytes()) };
+                let (l, r) = if big_endian {
+                    (l.to_be_bytes(), r.to_be_bytes())
+                } else {
+                    (l.to_le_bytes(), r.to_le_bytes())
+                };
                 dst[i * 4..i * 4 + 2].copy_from_slice(&l);
                 dst[i * 4 + 2..i * 4 + 4].copy_from_slice(&r);
             }
@@ -1060,7 +1225,10 @@ impl From<Fail> for io::Error {
     fn from(f: Fail) -> Self {
         match f {
             Fail::Io(e) => e,
-            Fail::Damaged => io::Error::new(io::ErrorKind::InvalidData, "this hunk of the image is damaged"),
+            Fail::Damaged => io::Error::new(
+                io::ErrorKind::InvalidData,
+                "this hunk of the image is damaged",
+            ),
         }
     }
 }

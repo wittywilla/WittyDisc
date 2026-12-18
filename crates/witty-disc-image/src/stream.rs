@@ -12,7 +12,9 @@
 //! starts. Client and server work out the same layout from the track table, which is how a client
 //! knows which track it is hearing.
 
-use crate::{Disc, Error, MAX_SECTORS, MAX_TRACKS, Result, SAMPLE_BYTES, SAMPLE_RATE, SECTOR_SAMPLES};
+use crate::{
+    Disc, Error, MAX_SECTORS, MAX_TRACKS, Result, SAMPLE_BYTES, SAMPLE_RATE, SECTOR_SAMPLES,
+};
 use std::{io, sync::Arc};
 
 /// Asks a stream for what is in track 1's pregap.
@@ -60,10 +62,17 @@ impl Stream {
     /// Makes a program. `tracks` is `None` for the whole disc as laid out, with every pregap in place
     /// (the disc starts at sample 0, which is track 1's pregap when it has one). Pre-emphasised
     /// tracks are corrected when `deemphasis` is on, so they sound as they were meant to.
-    pub fn new(d: Arc<Disc>, tracks: Option<&[i64]>, loops: i64, deemphasis: bool) -> Result<Stream> {
+    pub fn new(
+        d: Arc<Disc>,
+        tracks: Option<&[i64]>,
+        loops: i64,
+        deemphasis: bool,
+    ) -> Result<Stream> {
         let loops = loops.max(1);
         if loops > MAX_LOOPS {
-            return Err(Error::other(format!("a program can repeat at most {MAX_LOOPS} times")));
+            return Err(Error::other(format!(
+                "a program can repeat at most {MAX_LOOPS} times"
+            )));
         }
         if tracks.is_some_and(|t| t.len() > 4 * MAX_TRACKS as usize) {
             return Err(Error::other("a program can't be that long"));
@@ -80,7 +89,12 @@ impl Stream {
                 last.sectors += sectors;
                 return;
             }
-            once.push(StreamRange { start: 0, lba, sectors, emph });
+            once.push(StreamRange {
+                start: 0,
+                lba,
+                sectors,
+                emph,
+            });
         };
         let audio = d.audio_tracks();
         match tracks {
@@ -131,8 +145,17 @@ impl Stream {
         if from < 0 || to <= from || to > MAX_SECTORS {
             return Err(Error::other("that isn't a run of sectors on a disc"));
         }
-        let r = StreamRange { start: 0, lba: from, sectors: to - from, emph: false };
-        Ok(Stream { d, ranges: vec![r], total: r.samples() })
+        let r = StreamRange {
+            start: 0,
+            lba: from,
+            sectors: to - from,
+            emph: false,
+        };
+        Ok(Stream {
+            d,
+            ranges: vec![r],
+            total: r.samples(),
+        })
     }
 
     /// The program's length in samples.
@@ -155,7 +178,11 @@ impl Stream {
             return Ok(0);
         }
         let rest = self.size() - off;
-        let p = if p.len() as i64 > rest { &mut p[..rest as usize] } else { p };
+        let p = if p.len() as i64 > rest {
+            &mut p[..rest as usize]
+        } else {
+            p
+        };
         self.read(p, off)
     }
 
@@ -196,7 +223,9 @@ impl Stream {
     fn read_samples(&self, mut p: &mut [u8], off: i64) -> io::Result<()> {
         let mut sample = off / SAMPLE_BYTES;
         while !p.is_empty() {
-            let i = self.ranges.partition_point(|r| r.start + r.samples() <= sample);
+            let i = self
+                .ranges
+                .partition_point(|r| r.start + r.samples() <= sample);
             let Some(r) = self.ranges.get(i) else {
                 p.fill(0);
                 return Ok(());
@@ -214,7 +243,13 @@ impl Stream {
 
     /// Reads samples of one range, `into` samples in, de-emphasised if the range asks for it.
     fn read_range(&self, r: &StreamRange, into: i64, p: &mut [u8]) -> io::Result<()> {
-        let read = |from: i64, q: &mut [u8]| self.d.read_audio(r.lba + from / SECTOR_SAMPLES, (from % SECTOR_SAMPLES) * SAMPLE_BYTES, q);
+        let read = |from: i64, q: &mut [u8]| {
+            self.d.read_audio(
+                r.lba + from / SECTOR_SAMPLES,
+                (from % SECTOR_SAMPLES) * SAMPLE_BYTES,
+                q,
+            )
+        };
         if !r.emph {
             return read(into, p);
         }
@@ -259,7 +294,11 @@ impl Stream {
         h[34..36].copy_from_slice(&16u16.to_le_bytes());
         h[36..40].copy_from_slice(b"data");
         h[40..44].copy_from_slice(&(data as u32).to_le_bytes());
-        Wav { s: self.clone(), from, header: h }
+        Wav {
+            s: self.clone(),
+            from,
+            header: h,
+        }
     }
 
     /// The program as FLAC from a sample on.

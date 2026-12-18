@@ -6,7 +6,9 @@
 //! Facts and Check are what a diagnostic tool needs: structure and counts, never a byte of audio or
 //! a file's full path, so a report is safe to share.
 
-use crate::{Disc, FRAMES_PER_SECOND, SECTOR_BYTES, SECTOR_SAMPLES, Track, Warning, source::swap16};
+use crate::{
+    Disc, FRAMES_PER_SECOND, SECTOR_BYTES, SECTOR_SAMPLES, Track, Warning, source::swap16,
+};
 use serde::Serialize;
 
 /// A disc's structure in plain data.
@@ -91,7 +93,12 @@ pub struct Report {
 impl Report {
     /// Records a finding.
     fn add(&mut self, severity: Severity, code: &str, track: i64, text: String) {
-        self.findings.push(Finding { severity, code: code.into(), text, track });
+        self.findings.push(Finding {
+            severity,
+            code: code.into(),
+            text,
+            track,
+        });
         match severity {
             Severity::Problem => self.worst = Severity::Problem,
             Severity::Note if self.worst == Severity::Ok => self.worst = Severity::Note,
@@ -136,7 +143,8 @@ impl Disc {
         r.audio_tracks = audio.len() as i64;
         for w in &self.warnings {
             let sev = match w.code.as_str() {
-                "truncated" | "truncated-tracks" | "missing-file" | "noise" | "dts" | "bad-tracks" => Severity::Problem,
+                "truncated" | "truncated-tracks" | "missing-file" | "noise" | "dts"
+                | "bad-tracks" => Severity::Problem,
                 _ => Severity::Note,
             };
             r.add(sev, &w.code, 0, w.message.clone());
@@ -158,7 +166,11 @@ impl Disc {
                         Severity::Problem,
                         "unreadable",
                         t.number,
-                        format!("Track {} can't be read at {}: {err}", t.number, msf_text(lba)),
+                        format!(
+                            "Track {} can't be read at {}: {err}",
+                            t.number,
+                            msf_text(lba)
+                        ),
                     );
                     break;
                 }
@@ -185,11 +197,21 @@ impl Disc {
             }
             if track_silent {
                 silent += 1;
-                r.add(Severity::Note, "silent-track", t.number, format!("Track {} is completely silent.", t.number));
+                r.add(
+                    Severity::Note,
+                    "silent-track",
+                    t.number,
+                    format!("Track {} is completely silent.", t.number),
+                );
             }
         }
         if silent == audio.len() && !audio.is_empty() {
-            r.add(Severity::Problem, "all-silent", 0, "Every track on this disc is silent. The image may be empty or damaged.".into());
+            r.add(
+                Severity::Problem,
+                "all-silent",
+                0,
+                "Every track on this disc is silent. The image may be empty or damaged.".into(),
+            );
         }
         let p = clipped as f64 / (r.sectors * SECTOR_SAMPLES * 2).max(1) as f64;
         if p > 0.05 {
@@ -233,7 +255,9 @@ impl Disc {
                 Some(src) => {
                     let off = e.offset + (lba - e.lba) * e.stride;
                     let off = u64::try_from(off).map_err(|_| "negative offset".to_string())?;
-                    let m = src.read_at(&mut p[..n], off).map_err(|err| err.to_string())?;
+                    let m = src
+                        .read_at(&mut p[..n], off)
+                        .map_err(|err| err.to_string())?;
                     if m < n {
                         return Err("the image ends here".into());
                     }
@@ -251,5 +275,10 @@ impl Disc {
 
 /// Sectors as MM:SS:FF.
 fn msf_text(sectors: i64) -> String {
-    format!("{:02}:{:02}:{:02}", sectors / FRAMES_PER_SECOND / 60, sectors / FRAMES_PER_SECOND % 60, sectors % FRAMES_PER_SECOND)
+    format!(
+        "{:02}:{:02}:{:02}",
+        sectors / FRAMES_PER_SECOND / 60,
+        sectors / FRAMES_PER_SECOND % 60,
+        sectors % FRAMES_PER_SECOND
+    )
 }

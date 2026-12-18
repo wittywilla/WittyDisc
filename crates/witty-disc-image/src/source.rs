@@ -47,7 +47,11 @@ fn clean_rel(path: &str) -> String {
             p => out.push(p),
         }
     }
-    if out.is_empty() { ".".into() } else { out.join("/") }
+    if out.is_empty() {
+        ".".into()
+    } else {
+        out.join("/")
+    }
 }
 
 /// Go's `filepath.IsLocal` for a slash-separated name: not empty, not absolute, and not climbing out.
@@ -55,7 +59,11 @@ fn is_local(path: &str) -> bool {
     if path.is_empty() || path.starts_with('/') {
         return false;
     }
-    let path = if path.split('/').any(|p| p == "." || p == "..") { clean_rel(path) } else { path.to_string() };
+    let path = if path.split('/').any(|p| p == "." || p == "..") {
+        clean_rel(path)
+    } else {
+        path.to_string()
+    };
     !(path == ".." || path.starts_with("../"))
 }
 
@@ -72,12 +80,19 @@ pub(crate) fn resolve_beside(fs: &dyn Fs, dir: &Path, name: &str) -> Result<Path
     if !is_local(&rel) || name.contains(':') {
         let last = &name[name.rfind(['/', ':']).map_or(0, |i| i + 1)..];
         if last.is_empty() || last == "." || last == ".." {
-            return Err(Error::other(format!("a sheet names {}, which can't be used", quote(name))));
+            return Err(Error::other(format!(
+                "a sheet names {}, which can't be used",
+                quote(name)
+            )));
         }
         rel = last.to_string();
     }
     let rel = clean_rel(&rel);
-    let wanted = if rel == "." { dir.to_path_buf() } else { dir.join(&rel) };
+    let wanted = if rel == "." {
+        dir.to_path_buf()
+    } else {
+        dir.join(&rel)
+    };
     let mut p = wanted.clone();
     if fs.lstat(&p).map_or(true, |m| m.is_dir) {
         // Different letter case: a rip from Windows on a case-sensitive disk.
@@ -99,7 +114,10 @@ pub(crate) fn resolve_beside(fs: &dyn Fs, dir: &Path, name: &str) -> Result<Path
     }
     // Any part of the way may be a link, not only the file's own name.
     if !stays_inside(fs, dir, &p) {
-        return Err(Error::other(format!("a sheet names {}, a link to somewhere outside its folder", quote(name))));
+        return Err(Error::other(format!(
+            "a sheet names {}, a link to somewhere outside its folder",
+            quote(name)
+        )));
     }
     Ok(p)
 }
@@ -111,7 +129,10 @@ pub(crate) fn plain_file_beside(fs: &dyn Fs, dir: &Path, name: &str) -> Result<P
     let p = resolve_beside(fs, dir, name)?;
     let meta = fs.stat(&p)?;
     if !meta.is_file {
-        return Err(Error::other(format!("the file {} this image needs isn't an ordinary file", quote(&base_name(&p)))));
+        return Err(Error::other(format!(
+            "the file {} this image needs isn't an ordinary file",
+            quote(&base_name(&p))
+        )));
     }
     Ok(p)
 }
@@ -120,13 +141,20 @@ pub(crate) fn plain_file_beside(fs: &dyn Fs, dir: &Path, name: &str) -> Result<P
 /// often encoded after the sheet is written, and the sheet keeps saying .wav.
 fn other_sound_ext(fs: &dyn Fs, p: &Path) -> Option<PathBuf> {
     let ext = ext_of(p).to_lowercase();
-    if ext != ".wav" && ext != ".flac" && ext != ".aif" && ext != ".aiff" && !foreign_audio_ext(&ext) {
+    if ext != ".wav"
+        && ext != ".flac"
+        && ext != ".aif"
+        && ext != ".aiff"
+        && !foreign_audio_ext(&ext)
+    {
         return None;
     }
     let name = base_name(p);
     let base = &name[..name.len() - ext_of(p).len()];
     let dir = dir_of(p);
-    for e in [".flac", ".wav", ".aiff", ".aif", ".ape", ".wv", ".m4a", ".alac", ".tta", ".tak"] {
+    for e in [
+        ".flac", ".wav", ".aiff", ".aif", ".ape", ".wv", ".m4a", ".alac", ".tta", ".tak",
+    ] {
         if e != ext
             && let Some(m) = match_name(fs, &dir, &format!("{base}{e}"))
         {
@@ -138,13 +166,17 @@ fn other_sound_ext(fs: &dyn Fs, p: &Path) -> Option<PathBuf> {
 
 /// Whether `p`, with every link on the way followed, is still in or under `dir`.
 fn stays_inside(fs: &dyn Fs, dir: &Path, p: &Path) -> bool {
-    let (Ok(root), Ok(target)) = (fs.real_path(dir), fs.real_path(p)) else { return false };
+    let (Ok(root), Ok(target)) = (fs.real_path(dir), fs.real_path(p)) else {
+        return false;
+    };
     target.starts_with(&root)
 }
 
 /// Go's `strings.EqualFold`, near enough: the same letters, in any case.
 pub(crate) fn eq_fold(a: &str, b: &str) -> bool {
-    a.chars().flat_map(char::to_lowercase).eq(b.chars().flat_map(char::to_lowercase))
+    a.chars()
+        .flat_map(char::to_lowercase)
+        .eq(b.chars().flat_map(char::to_lowercase))
 }
 
 /// A file in `dir` whose name is `base` in any letter case. A folder too large to look through
@@ -154,7 +186,10 @@ fn match_name(fs: &dyn Fs, dir: &Path, base: &str) -> Option<PathBuf> {
     if entries.len() > 20000 {
         return None;
     }
-    entries.into_iter().find(|e| !e.is_dir && eq_fold(&e.name, base)).map(|e| dir.join(e.name))
+    entries
+        .into_iter()
+        .find(|e| !e.is_dir && eq_fold(&e.name, base))
+        .map(|e| dir.join(e.name))
 }
 
 /// A sound file only [`Fs::foreign_audio`] can read.
@@ -187,7 +222,10 @@ pub(crate) fn foreign_audio_ext(ext: &str) -> bool {
 /// mustn't stop the music. Only a real failure is an error.
 pub(crate) fn read_full(r: &dyn ReadAt, p: &mut [u8], off: i64) -> io::Result<()> {
     let Ok(off) = u64::try_from(off) else {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "negative offset"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "negative offset",
+        ));
     };
     let n = r.read_at(p, off)?;
     let len = p.len();
@@ -234,7 +272,8 @@ pub(crate) fn wav_data(r: &dyn ReadAt, size: i64) -> Result<(i64, i64)> {
     while pos + 8 <= size && steps < 4096 {
         steps += 1;
         let mut h = [0u8; 8];
-        read_exact_at(r, &mut h, pos as u64).map_err(|e| Error::other(format!("its WAV header can't be read: {e}")))?;
+        read_exact_at(r, &mut h, pos as u64)
+            .map_err(|e| Error::other(format!("its WAV header can't be read: {e}")))?;
         let n = i64::from(le32(&h, 4));
         match &h[..4] {
             b"fmt " => {
@@ -251,14 +290,18 @@ pub(crate) fn wav_data(r: &dyn ReadAt, size: i64) -> Result<(i64, i64)> {
                 if format != 1 || ch != 2 || i64::from(rate) != SAMPLE_RATE || bits != 16 {
                     return Err(Error::wrap(
                         ErrorKind::Unsupported,
-                        format!("its WAV file isn't CD audio ({ch} channels, {rate} Hz, {bits} bits)"),
+                        format!(
+                            "its WAV file isn't CD audio ({ch} channels, {rate} Hz, {bits} bits)"
+                        ),
                     ));
                 }
                 fmt_ok = true;
             }
             b"data" => {
                 if !fmt_ok {
-                    return Err(Error::other("its WAV file has its samples before its format"));
+                    return Err(Error::other(
+                        "its WAV file has its samples before its format",
+                    ));
                 }
                 return Ok((pos + 8, n.min(size - pos - 8)));
             }
@@ -280,7 +323,8 @@ pub(crate) fn aiff_data(r: &dyn ReadAt, size: i64, aifc: bool) -> Result<(i64, i
     while pos + 8 <= size && steps < 4096 {
         steps += 1;
         let mut h = [0u8; 8];
-        read_exact_at(r, &mut h, pos as u64).map_err(|e| Error::other(format!("its AIFF header can't be read: {e}")))?;
+        read_exact_at(r, &mut h, pos as u64)
+            .map_err(|e| Error::other(format!("its AIFF header can't be read: {e}")))?;
         let n = i64::from(be32(&h, 4));
         match &h[..4] {
             b"COMM" => {
@@ -291,7 +335,10 @@ pub(crate) fn aiff_data(r: &dyn ReadAt, size: i64, aifc: bool) -> Result<(i64, i
                 }
                 // The rate is an 80-bit float: 44100 is exactly these bytes.
                 if be16(&c, 0) != 2 || be16(&c, 6) != 16 || c[8..12] != [0x40, 0x0e, 0xac, 0x44] {
-                    return Err(Error::wrap(ErrorKind::Unsupported, "its audio isn't CD audio (16-bit stereo at 44.1 kHz)"));
+                    return Err(Error::wrap(
+                        ErrorKind::Unsupported,
+                        "its audio isn't CD audio (16-bit stereo at 44.1 kHz)",
+                    ));
                 }
                 if aifc {
                     if got < 22 {
@@ -300,14 +347,20 @@ pub(crate) fn aiff_data(r: &dyn ReadAt, size: i64, aifc: bool) -> Result<(i64, i
                     match &c[18..22] {
                         b"NONE" | b"twos" => {}
                         b"sowt" => big_endian = false,
-                        _ => return Err(Error::wrap(ErrorKind::Unsupported, "its AIFF audio is compressed")),
+                        _ => {
+                            return Err(Error::wrap(
+                                ErrorKind::Unsupported,
+                                "its AIFF audio is compressed",
+                            ));
+                        }
                     }
                 }
                 fmt_ok = true;
             }
             b"SSND" => {
                 let mut b = [0u8; 4];
-                read_exact_at(r, &mut b, (pos + 8) as u64).map_err(|_| Error::other("its AIFF file is cut short"))?;
+                read_exact_at(r, &mut b, (pos + 8) as u64)
+                    .map_err(|_| Error::other("its AIFF file is cut short"))?;
                 let start = pos + 16 + i64::from(be32(&b, 0));
                 if start >= size {
                     return Err(Error::other("its AIFF file is cut short"));
@@ -331,50 +384,94 @@ pub(crate) fn aiff_data(r: &dyn ReadAt, size: i64, aifc: bool) -> Result<(i64, i
 impl Disc {
     /// Looks inside a file: RIFF WAVE, AIFF and FLAC announce themselves and are checked to be CD
     /// audio, and anything else is taken as raw sectors.
-    pub(crate) fn open_audio_file(&mut self, path: &Path, big_endian: bool, declared: bool) -> Result<AudioFile> {
+    pub(crate) fn open_audio_file(
+        &mut self,
+        path: &Path,
+        big_endian: bool,
+        declared: bool,
+    ) -> Result<AudioFile> {
         let name = quote(&base_name(path));
-        let (src, size) = self.file(path).map_err(|e| e.context(format!("can't open {name}")))?;
+        let (src, size) = self
+            .file(path)
+            .map_err(|e| e.context(format!("can't open {name}")))?;
         let mut head = [0u8; 12];
         if src.read_at(&mut head, 0).unwrap_or(0) >= 12 {
             let (magic, kind) = (&head[..4], &head[8..12]);
             if magic == b"RIFF" && kind == b"WAVE" {
                 let (offset, size) = wav_data(src.as_ref(), size).map_err(|e| e.context(&name))?;
-                return Ok(AudioFile { src, offset, size, big_endian: false, declared: true });
+                return Ok(AudioFile {
+                    src,
+                    offset,
+                    size,
+                    big_endian: false,
+                    declared: true,
+                });
             }
             if magic == b"fLaC" {
-                let (src, size) = crate::flac::dec::new_flac_source(src, size).map_err(|e| e.context(&name))?;
-                return Ok(AudioFile { src, offset: 0, size, big_endian: false, declared: true });
+                let (src, size) =
+                    crate::flac::dec::new_flac_source(src, size).map_err(|e| e.context(&name))?;
+                return Ok(AudioFile {
+                    src,
+                    offset: 0,
+                    size,
+                    big_endian: false,
+                    declared: true,
+                });
             }
             if magic == b"FORM" && (kind == b"AIFF" || kind == b"AIFC") {
-                let (offset, size, big) = aiff_data(src.as_ref(), size, kind == b"AIFC").map_err(|e| e.context(&name))?;
-                return Ok(AudioFile { src, offset, size, big_endian: big, declared: true });
+                let (offset, size, big) =
+                    aiff_data(src.as_ref(), size, kind == b"AIFC").map_err(|e| e.context(&name))?;
+                return Ok(AudioFile {
+                    src,
+                    offset,
+                    size,
+                    big_endian: big,
+                    declared: true,
+                });
             }
         }
         let ext = ext_of(path).to_lowercase();
         if foreign_audio_ext(&ext) {
             let kind = &ext[1..];
             if !self.fs.has_foreign_audio() {
-                return Err(Error::wrap(ErrorKind::Unsupported, format!("its audio is in a {kind} file")));
+                return Err(Error::wrap(
+                    ErrorKind::Unsupported,
+                    format!("its audio is in a {kind} file"),
+                ));
             }
             // The engine reads WAV, AIFF and FLAC itself. Its host turns anything else into FLAC,
             // and it's read as that. Never a chain: the answer must be FLAC.
-            let flac = self
-                .fs
-                .foreign_audio(path)
-                .map_err(|e| Error::wrap(ErrorKind::Unsupported, format!("its audio is in a {kind} file that can't be read: {e}")))?;
+            let flac = self.fs.foreign_audio(path).map_err(|e| {
+                Error::wrap(
+                    ErrorKind::Unsupported,
+                    format!("its audio is in a {kind} file that can't be read: {e}"),
+                )
+            })?;
             if !ext_of(&flac).eq_ignore_ascii_case(".flac") {
-                return Err(Error::wrap(ErrorKind::Unsupported, format!("its audio is in a {kind} file")));
+                return Err(Error::wrap(
+                    ErrorKind::Unsupported,
+                    format!("its audio is in a {kind} file"),
+                ));
             }
             return self.open_audio_file(&flac, big_endian, declared);
         }
-        Ok(AudioFile { src, offset: 0, size, big_endian, declared })
+        Ok(AudioFile {
+            src,
+            offset: 0,
+            size,
+            big_endian,
+            declared,
+        })
     }
     /// Reads audio sectors from `lba` on as little-endian PCM, 2352 bytes each, for a player or a
     /// rip: `buf` should hold whole sectors. Sectors the image doesn't supply, and data sectors,
     /// read as silence, so a damaged place is a dropout. Only a real read failure is an error.
     pub fn read_sectors(&self, lba: i64, buf: &mut [u8]) -> io::Result<()> {
         if !(0..crate::MAX_SECTORS).contains(&lba) {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "that sector isn't on a disc"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "that sector isn't on a disc",
+            ));
         }
         self.read_audio(lba, 0, buf)
     }
@@ -382,10 +479,18 @@ impl Disc {
     /// Fills p with little-endian samples from the disc, starting skip bytes into sector lba.
     /// Anything the image doesn't supply reads as silence, so a damaged sector is a dropout rather
     /// than the end of the disc. Only a real I/O failure comes back as an error.
-    pub(crate) fn read_audio(&self, mut lba: i64, mut skip: i64, mut p: &mut [u8]) -> io::Result<()> {
+    pub(crate) fn read_audio(
+        &self,
+        mut lba: i64,
+        mut skip: i64,
+        mut p: &mut [u8],
+    ) -> io::Result<()> {
         while !p.is_empty() {
             let len = p.len() as i64;
-            let found = self.extent_at(lba).filter(|e| !e.data).and_then(|e| e.src.as_ref().map(|src| (e, src)));
+            let found = self
+                .extent_at(lba)
+                .filter(|e| !e.data)
+                .and_then(|e| e.src.as_ref().map(|src| (e, src)));
             let Some((e, src)) = found else {
                 let n = len.min(SECTOR_BYTES - skip) as usize;
                 p[..n].fill(0);

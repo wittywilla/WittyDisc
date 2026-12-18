@@ -24,7 +24,9 @@ pub type Src = Arc<dyn ReadAt>;
 
 impl ReadAt for [u8] {
     fn read_at(&self, buf: &mut [u8], off: u64) -> io::Result<usize> {
-        let Ok(off) = usize::try_from(off) else { return Ok(0) };
+        let Ok(off) = usize::try_from(off) else {
+            return Ok(0);
+        };
         if off >= self.len() {
             return Ok(0);
         }
@@ -47,7 +49,8 @@ impl ReadAt for File {
             #[cfg(unix)]
             let n = std::os::unix::fs::FileExt::read_at(self, &mut buf[done..], off + done as u64);
             #[cfg(windows)]
-            let n = std::os::windows::fs::FileExt::seek_read(self, &mut buf[done..], off + done as u64);
+            let n =
+                std::os::windows::fs::FileExt::seek_read(self, &mut buf[done..], off + done as u64);
             match n {
                 Ok(0) => break,
                 Ok(n) => done += n,
@@ -111,7 +114,12 @@ pub trait Fs: Send + Sync {
 pub struct StdFs;
 
 fn meta(m: std::fs::Metadata) -> Meta {
-    Meta { is_dir: m.is_dir(), is_file: m.is_file(), is_symlink: m.file_type().is_symlink(), len: m.len() }
+    Meta {
+        is_dir: m.is_dir(),
+        is_file: m.is_file(),
+        is_symlink: m.file_type().is_symlink(),
+        len: m.len(),
+    }
 }
 
 impl Fs for StdFs {
@@ -132,7 +140,10 @@ impl Fs for StdFs {
         for e in std::fs::read_dir(path)? {
             let e = e?;
             let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
-            out.push(Entry { name: e.file_name().to_string_lossy().into_owned(), is_dir });
+            out.push(Entry {
+                name: e.file_name().to_string_lossy().into_owned(),
+                is_dir,
+            });
         }
         out.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)

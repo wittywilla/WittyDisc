@@ -143,7 +143,9 @@ impl FlacHeader {
                 }
                 let v = i64::from(u16::from_be_bytes([b[at], b[at + 1]]));
                 at += 2;
-                if (rate_code == 13 && v != SAMPLE_RATE) || (rate_code == 14 && v != SAMPLE_RATE / 10) {
+                if (rate_code == 13 && v != SAMPLE_RATE)
+                    || (rate_code == 14 && v != SAMPLE_RATE / 10)
+                {
                     return false;
                 }
             }
@@ -183,7 +185,10 @@ pub(crate) enum FrameError {
 
 /// Decodes the frame at the start of b, and says how many bytes it took. `Crc` still gives the
 /// frame's size; `Short` means more of the file is needed.
-pub(crate) fn decode_flac_frame(b: &[u8], sc: &mut FlacScratch) -> Result<(FlacHeader, usize), FrameError> {
+pub(crate) fn decode_flac_frame(
+    b: &[u8],
+    sc: &mut FlacScratch,
+) -> Result<(FlacHeader, usize), FrameError> {
     let mut h = FlacHeader::default();
     if !h.parse(b) {
         return Err(FrameError::Bad);
@@ -371,7 +376,10 @@ fn fixed_predict(x: &mut [i32], order: usize) {
         }
         3 => {
             for i in 3..x.len() {
-                let p = x[i - 1].wrapping_mul(3).wrapping_sub(x[i - 2].wrapping_mul(3)).wrapping_add(x[i - 3]);
+                let p = x[i - 1]
+                    .wrapping_mul(3)
+                    .wrapping_sub(x[i - 2].wrapping_mul(3))
+                    .wrapping_add(x[i - 3]);
                 x[i] = x[i].wrapping_add(p);
             }
         }
@@ -503,7 +511,13 @@ pub(crate) fn open_flac(src: Src, size: i64) -> Result<(Arc<FlacSource>, i64)> {
     c.find_end()?;
     c.spacing = (c.total / FLAC_MAX_POINTS as i64).max(1);
     let total = c.total;
-    Ok((Arc::new(FlacSource { core: Mutex::new(c), total }), total * SAMPLE_BYTES))
+    Ok((
+        Arc::new(FlacSource {
+            core: Mutex::new(c),
+            total,
+        }),
+        total * SAMPLE_BYTES,
+    ))
 }
 
 fn no_audio() -> Error {
@@ -525,12 +539,16 @@ impl Core {
         let mut steps = 0;
         loop {
             if steps >= 4096 {
-                return Err(Error::other("this FLAC file has far too many metadata blocks"));
+                return Err(Error::other(
+                    "this FLAC file has far too many metadata blocks",
+                ));
             }
             steps += 1;
             let mut h = [0u8; 4];
             if let Err(e) = read_full(&self.r, &mut h, pos) {
-                return Err(Error::other(format!("this FLAC file's metadata is cut short: {e}")));
+                return Err(Error::other(format!(
+                    "this FLAC file's metadata is cut short: {e}"
+                )));
             }
             let kind = h[0] & 0x7f;
             let n = i64::from(h[1]) << 16 | i64::from(h[2]) << 8 | i64::from(h[3]);
@@ -540,11 +558,15 @@ impl Core {
             }
             if kind == 0 && !seen {
                 if n < 34 {
-                    return Err(Error::other("this FLAC file's description of itself is cut short"));
+                    return Err(Error::other(
+                        "this FLAC file's description of itself is cut short",
+                    ));
                 }
                 let mut b = [0u8; 34];
                 if let Err(e) = read_full(&self.r, &mut b, pos) {
-                    return Err(Error::other(format!("this FLAC file's description of itself can't be read: {e}")));
+                    return Err(Error::other(format!(
+                        "this FLAC file's description of itself can't be read: {e}"
+                    )));
                 }
                 min_block = usize::from(u16::from_be_bytes([b[0], b[1]]));
                 max_block = usize::from(u16::from_be_bytes([b[2], b[3]]));
@@ -557,12 +579,17 @@ impl Core {
                 if rate != SAMPLE_RATE as u64 || channels != 2 || depth != 16 {
                     return Err(Error::wrap(
                         ErrorKind::Unsupported,
-                        format!("its FLAC file isn't CD audio ({channels} channels, {rate} Hz, {depth} bits)"),
+                        format!(
+                            "its FLAC file isn't CD audio ({channels} channels, {rate} Hz, {depth} bits)"
+                        ),
                     ));
                 }
                 self.total = (v & ((1 << 36) - 1)) as i64;
                 if self.total > MAX_SAMPLES {
-                    return Err(Error::wrap(ErrorKind::NotCd, "this FLAC file says it is longer than a CD can be"));
+                    return Err(Error::wrap(
+                        ErrorKind::NotCd,
+                        "this FLAC file says it is longer than a CD can be",
+                    ));
                 }
                 seen = true;
             } else if kind == 3 && seek.is_none() {
@@ -570,7 +597,9 @@ impl Core {
             }
             pos += n;
             if !seen {
-                return Err(Error::other("this FLAC file doesn't start with a description of itself"));
+                return Err(Error::other(
+                    "this FLAC file doesn't start with a description of itself",
+                ));
             }
             if h[0] & 0x80 != 0 {
                 break;
@@ -600,7 +629,11 @@ impl Core {
             {
                 continue;
             }
-            out.push(FlacPoint { sample: sample as i64, off: off as i64, checked: false });
+            out.push(FlacPoint {
+                sample: sample as i64,
+                off: off as i64,
+                checked: false,
+            });
         }
         Some(out)
     }
@@ -643,11 +676,23 @@ impl Core {
             }
             self.hint = self.hint.max(n + n / 2);
             self.points.clear();
-            self.points.push(FlacPoint { sample: self.position(&h) - self.base, off: at, checked: true });
+            self.points.push(FlacPoint {
+                sample: self.position(&h) - self.base,
+                off: at,
+                checked: true,
+            });
             for &p in seek {
-                let p = FlacPoint { sample: p.sample - self.base, off: p.off + self.first, checked: false };
+                let p = FlacPoint {
+                    sample: p.sample - self.base,
+                    off: p.off + self.first,
+                    checked: false,
+                };
                 let last = self.points[self.points.len() - 1];
-                if p.sample > last.sample && p.off > last.off && p.off < self.size && self.points.len() < FLAC_MAX_POINTS {
+                if p.sample > last.sample
+                    && p.off > last.off
+                    && p.off < self.size
+                    && self.points.len() < FLAC_MAX_POINTS
+                {
                     self.points.push(p);
                 }
             }
@@ -792,7 +837,13 @@ impl Core {
             return None;
         }
         let res = self.decode_at(off);
-        let mut f = FlacSpot { sample, blocks: h.blocks, off, end: off + res.map_or(0, |(_, n)| n as i64), silent: false };
+        let mut f = FlacSpot {
+            sample,
+            blocks: h.blocks,
+            off,
+            end: off + res.map_or(0, |(_, n)| n as i64),
+            silent: false,
+        };
         if res.is_err() {
             // Damage can lead the decoder past the frame's real end, so the next frame is looked
             // for from just after this one's header.
@@ -838,7 +889,13 @@ impl Core {
                         break;
                     }
                     if let Ok((_, n)) = self.decode_at(at) {
-                        return Some(FlacSpot { sample, blocks: h.blocks, off: at, end: at + n as i64, silent: false });
+                        return Some(FlacSpot {
+                            sample,
+                            blocks: h.blocks,
+                            off: at,
+                            end: at + n as i64,
+                            silent: false,
+                        });
                     }
                 }
             }
@@ -894,16 +951,27 @@ impl Core {
     /// entries evenly is what keeps the index small and useful.
     fn learn(&mut self, sample: i64, off: i64) {
         let i = self.points.partition_point(|p| p.sample < sample);
-        if i < self.points.len() && (self.points[i].sample - sample < self.spacing || off >= self.points[i].off) {
+        if i < self.points.len()
+            && (self.points[i].sample - sample < self.spacing || off >= self.points[i].off)
+        {
             return;
         }
-        if i > 0 && (sample - self.points[i - 1].sample < self.spacing || off <= self.points[i - 1].off) {
+        if i > 0
+            && (sample - self.points[i - 1].sample < self.spacing || off <= self.points[i - 1].off)
+        {
             return;
         }
         if self.points.len() >= FLAC_MAX_POINTS {
             return;
         }
-        self.points.insert(i, FlacPoint { sample, off, checked: true });
+        self.points.insert(
+            i,
+            FlacPoint {
+                sample,
+                off,
+                checked: true,
+            },
+        );
     }
 
     /// Tests an entry that came from the file's seek table, once, and removes it if there is no
@@ -960,7 +1028,11 @@ impl Core {
             match found {
                 Some(f) if f.sample < hi_sample => {
                     if f.sample <= sample {
-                        lo = FlacPoint { sample: f.sample, off: f.off, checked: true };
+                        lo = FlacPoint {
+                            sample: f.sample,
+                            off: f.off,
+                            checked: true,
+                        };
                         self.learn(f.sample, f.off);
                         if sample < f.sample + f.blocks as i64 {
                             return Some(lo);
@@ -1000,7 +1072,13 @@ impl Core {
         for i in 0..self.frames.len() {
             let f = &self.frames[i];
             if f.blocks > 0 && f.sample + f.blocks as i64 == sample {
-                let from = FlacSpot { sample: f.sample, blocks: f.blocks, off: 0, end: f.end, silent: f.silent };
+                let from = FlacSpot {
+                    sample: f.sample,
+                    blocks: f.blocks,
+                    off: 0,
+                    end: f.end,
+                    silent: f.silent,
+                };
                 if let Some(n) = self.next(from) {
                     return self.walk(n, sample);
                 }
@@ -1063,7 +1141,9 @@ impl ReadAt for FlacSource {
     /// error. A count short of the buffer means the end was reached.
     fn read_at(&self, buf: &mut [u8], off: u64) -> io::Result<usize> {
         let length = self.total * SAMPLE_BYTES;
-        let Ok(mut off) = i64::try_from(off) else { return Ok(0) };
+        let Ok(mut off) = i64::try_from(off) else {
+            return Ok(0);
+        };
         if off >= length {
             return Ok(0);
         }
