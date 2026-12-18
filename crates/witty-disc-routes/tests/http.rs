@@ -306,9 +306,8 @@ fn start_with(more: impl FnOnce(Options) -> Options) -> (tempfile::TempDir, Witt
             .map(Into::into)
             .into(),
     )]);
-    let o = more(
-        Options::new(dir.path(), c.manifest.unwrap(), c.routes, commands).described(&["7"]),
-    );
+    let o =
+        more(Options::new(dir.path(), c.manifest.unwrap(), c.routes, commands).described(&["7"]));
     (dir, WittyHost::start(o).unwrap())
 }
 
@@ -394,14 +393,7 @@ async fn get(h: &WittyHost, who: &Person, path: &str) -> Seen {
 
 /// Opens `7` for `who`; the session id.
 async fn open(h: &WittyHost, who: &Person) -> String {
-    let a = call(
-        h,
-        Some(who),
-        "POST",
-        "/discs/7/sessions",
-        Some(json!({})),
-    )
-    .await;
+    let a = call(h, Some(who), "POST", "/discs/7/sessions", Some(json!({}))).await;
     assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
     a.json()["sessionId"].as_str().unwrap().to_owned()
 }
@@ -444,14 +436,7 @@ async fn open_refuses_an_item_that_is_not_a_disc_or_does_not_exist() {
     let (_d, h) = start();
     let who = sam();
     // 1 is a film: not one of this module's kinds.
-    let film = call(
-        &h,
-        Some(&who),
-        "POST",
-        "/discs/1/sessions",
-        Some(json!({})),
-    )
-    .await;
+    let film = call(&h, Some(&who), "POST", "/discs/1/sessions", Some(json!({}))).await;
     assert_eq!(film.status, 400);
     let none = call(
         &h,
@@ -803,9 +788,7 @@ async fn a_setting_that_is_not_a_choice_is_refused_and_keeps_what_was_there() {
             422
         );
     }
-    let v = get(&h, &admin(), "/views/disc-settings/7")
-        .await
-        .json();
+    let v = get(&h, &admin(), "/views/disc-settings/7").await.json();
     assert_eq!(
         v["values"],
         json!({"content": "", "playMode": "", "insertFx": ""})
@@ -848,14 +831,7 @@ async fn saved_names_show_again_and_feed_the_chapter_names_of_an_answer() {
     );
     // The player's answer carries them: a title playing has its chapters' names, an empty one for an unnamed chapter.
     let start = json!({"start": {"mode": "title", "ttn": 1, "chapter": 0}});
-    let a = call(
-        &h,
-        Some(&sam()),
-        "POST",
-        "/discs/7/sessions",
-        Some(start),
-    )
-    .await;
+    let a = call(&h, Some(&sam()), "POST", "/discs/7/sessions", Some(start)).await;
     assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
     assert_eq!(a.json()["chapterNames"], json!(["Opening", "", "Finale"]));
     // The disc's first play shows a menu, which no title's names go with.
@@ -880,9 +856,7 @@ async fn names_a_disc_cannot_have_are_refused() {
         json!({"titles": {"1": "x".repeat(201)}}),
     ] {
         assert_eq!(
-            put(&h, &admin(), "/views/disc-names/7", bad)
-                .await
-                .status,
+            put(&h, &admin(), "/views/disc-names/7", bad).await.status,
             422
         );
     }
@@ -909,9 +883,7 @@ async fn only_an_administrator_saves_either_dialog() {
         );
     }
     // Nothing was kept.
-    let v = get(&h, &admin(), "/views/disc-settings/7")
-        .await
-        .json();
+    let v = get(&h, &admin(), "/views/disc-settings/7").await.json();
     assert_eq!(v["values"]["insertFx"], "");
     let v = get(&h, &admin(), "/views/disc-names/7").await.json();
     assert_eq!(v["film"]["name"], "");
@@ -977,17 +949,11 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
     // Asked with a title, it carries its scenes: each chapter's start, and an administrator's name for it.
     let names = json!({"titles": {}, "chapters": {"1": {"2": "The harbour"}}});
     assert_eq!(
-        put(&h, &admin(), "/views/disc-names/7", names)
-            .await
-            .status,
+        put(&h, &admin(), "/views/disc-names/7", names).await.status,
         200
     );
     let t1 = c
-        .call_feature(
-            "disc.playback",
-            "titles",
-            &json!({"item": "7", "ttn": 0}),
-        )
+        .call_feature("disc.playback", "titles", &json!({"item": "7", "ttn": 0}))
         .await
         .unwrap();
     assert_eq!(
@@ -995,11 +961,7 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
         json!([{"n": 1, "start": 0.0}, {"n": 2, "start": 600.5, "label": "The harbour"}, {"n": 3, "start": 1800.0}])
     );
     let e = c
-        .call_feature(
-            "disc.playback",
-            "titles",
-            &json!({"item": "7", "ttn": 9}),
-        )
+        .call_feature("disc.playback", "titles", &json!({"item": "7", "ttn": 9}))
         .await
         .unwrap_err();
     assert_eq!(e.status, 404);
@@ -1017,11 +979,7 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
     assert_eq!(s["durationSec"], t["titles"][0]["durationSec"]);
     // No such title, not a disc, and a copy-protected disc are each refused.
     let e = c
-        .call_feature(
-            "disc.playback",
-            "stream",
-            &json!({"item": "7", "ttn": 9}),
-        )
+        .call_feature("disc.playback", "stream", &json!({"item": "7", "ttn": 9}))
         .await
         .unwrap_err();
     assert_eq!(e.status, 404);
