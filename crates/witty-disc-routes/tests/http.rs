@@ -329,12 +329,30 @@ async fn call(
         }
         None => Body::empty(),
     };
-    match h.request(who, r.body(body).unwrap()).await {
+    let (parts, body) = r.body(body).unwrap().into_parts();
+    let bytes = to_bytes(body, usize::MAX).await.unwrap();
+    // A module process that has only just started can be unreachable for a moment on a slow runner (WM3005, 503):
+    // that is the transport, not the module's answer, so it is asked again a few times.
+    let mut tries = 0;
+    let answer = loop {
+        let again = Request::from_parts(parts.clone(), Body::from(bytes.clone()));
+        match h.request(who, again).await {
+            Err(p) if p.code == "WM3005" && tries < 5 => {
+                tries += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(200 * tries)).await;
+            }
+            a => break a,
+        }
+    };
+    match answer {
         Err(p) => Seen {
             status: p.status,
             kind: None,
             cache: None,
-            body: vec![],
+            body: serde_json::to_vec(
+                &json!({"code": p.code, "title": p.title, "detail": p.detail}),
+            )
+            .unwrap(),
         },
         Ok(a) => {
             let header = |n: &str| {
