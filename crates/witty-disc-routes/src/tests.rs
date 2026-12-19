@@ -151,7 +151,7 @@ impl Session for Fake {
     fn locate(&mut self, _: f64) -> Result<Location, BoxError> {
         Ok(Location::default())
     }
-    fn art(&mut self, _: i64, _: &str, _: i64, _: i64) -> Option<Vec<u8>> {
+    fn art(&mut self, _: i64, _: &str, _: i64, _: i64, _: Option<(u32, u32)>) -> Option<Vec<u8>> {
         None
     }
     fn sound(&mut self, _: i64) -> Option<Vec<u8>> {

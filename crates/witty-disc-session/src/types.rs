@@ -596,7 +596,16 @@ pub trait Session: Send {
     /// Finds where to start decoding for a time.
     fn locate(&mut self, sec: f64) -> Result<Location, BoxError>;
     /// A PNG of the menu with key `art`: `overlay`, `highlight` (button `n`, frame `f`) or `effect` (picture `n`).
-    fn art(&mut self, art: i64, kind: &str, n: i64, f: i64) -> Option<Vec<u8>>;
+    /// With `size`, drawn at that width and height in square pixels, as the viewer sees it; without, at the
+    /// disc's own display size.
+    fn art(
+        &mut self,
+        art: i64,
+        kind: &str,
+        n: i64,
+        f: i64,
+        size: Option<(u32, u32)>,
+    ) -> Option<Vec<u8>>;
     /// A sound of the menu, as WAV.
     fn sound(&mut self, id: i64) -> Option<Vec<u8>>;
     /// Subtitles kept outside the stream a player decodes, between two times: a DVD's sub-pictures when the

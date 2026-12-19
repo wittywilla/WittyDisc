@@ -225,7 +225,7 @@ pub fn routes(cfg: Config) -> Router {
                 move |cx: Cx,
                       Path((sid, art, kind, n)): Path<(String, i64, String, String)>,
                       Query(q): Query<Frame>| async move {
-                    st.art(cx, sid, art, kind, n, q.f).await
+                    st.art(cx, sid, art, kind, n, q).await
                 }
             }),
         )
@@ -278,6 +278,29 @@ pub fn routes(cfg: Config) -> Router {
 struct Frame {
     #[serde(default)]
     f: i64,
+    /// The width to draw at; with `h`.
+    w: Option<u32>,
+    /// The height to draw at; with `w`.
+    h: Option<u32>,
+}
+
+/// The widest and tallest a menu picture is drawn: a 8K screen.
+const MOST_ART: (u32, u32) = (7680, 4320);
+
+/// The size a menu picture is asked at: both or neither of width and height, each from 16 to [`MOST_ART`].
+fn art_size(w: Option<u32>, h: Option<u32>) -> Result<Option<(u32, u32)>, Problem> {
+    match (w, h) {
+        (None, None) => Ok(None),
+        (Some(w), Some(h)) if (16..=MOST_ART.0).contains(&w) && (16..=MOST_ART.1).contains(&h) => {
+            Ok(Some((w, h)))
+        }
+        _ => Err(Problem::new(
+            400,
+            "DISC400",
+            "That picture size can't be drawn",
+            "give w and h together, each from 16 up to 7680 by 4320",
+        )),
+    }
 }
 
 /// A window of subtitles.
@@ -550,14 +573,16 @@ impl State {
         art: i64,
         kind: String,
         n: String,
-        f: i64,
+        q: Frame,
     ) -> Result<Bytes, Problem> {
         if !matches!(kind.as_str(), "overlay" | "highlight" | "effect") {
             return Err(Problem::new(404, "DISC404", "No such picture", kind));
         }
+        let size = art_size(q.w, q.h)?;
         let e = self.session(&cx, &sid).await?;
         let n = number(&n);
-        let png = manager::run(&e, move |s| s.art(art, &kind, n, f)).await?;
+        let f = q.f;
+        let png = manager::run(&e, move |s| s.art(art, &kind, n, f, size)).await?;
         png.map(|b| blob("image/png", "private, max-age=3600", b))
             .ok_or_else(|| Problem::new(404, "DISC404", "No such picture", ""))
     }

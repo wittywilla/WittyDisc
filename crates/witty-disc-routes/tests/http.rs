@@ -83,8 +83,19 @@ impl Session for Fake {
     fn locate(&mut self, _: f64) -> Result<Location, BoxError> {
         Ok(Location::default())
     }
-    fn art(&mut self, art: i64, _: &str, _: i64, _: i64) -> Option<Vec<u8>> {
-        (art == 1).then(|| PNG.to_vec())
+    fn art(
+        &mut self,
+        art: i64,
+        _: &str,
+        _: i64,
+        _: i64,
+        size: Option<(u32, u32)>,
+    ) -> Option<Vec<u8>> {
+        // A size asked for comes back as its words, so a test sees it reached the session.
+        (art == 1).then(|| match size {
+            Some((w, h)) => format!("{w}x{h}").into_bytes(),
+            None => PNG.to_vec(),
+        })
     }
     fn sound(&mut self, id: i64) -> Option<Vec<u8>> {
         (id == 1).then(|| WAV.to_vec())
@@ -579,6 +590,40 @@ async fn art_is_a_cached_png_or_404() {
         404,
         "unknown kind"
     );
+    h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn art_is_drawn_at_the_size_asked_for() {
+    let (_d, h) = start();
+    let who = sam();
+    let p = format!("/sessions/{}", open(&h, &who).await);
+    let a = get(
+        &h,
+        &who,
+        &format!("{p}/art/1/highlight/2.png?f=1&w=1920&h=1080"),
+    )
+    .await;
+    assert_eq!(a.status, 200);
+    assert_eq!(a.body, b"1920x1080", "the size reaches the session");
+    let plain = get(&h, &who, &format!("{p}/art/1/overlay/1.png")).await;
+    assert_eq!(plain.body, PNG, "no size draws at the display size");
+    for bad in [
+        "w=1920",
+        "h=1080",
+        "w=8&h=8",
+        "w=7681&h=1080",
+        "w=1920&h=4321",
+        "w=x&h=1",
+    ] {
+        assert_eq!(
+            get(&h, &who, &format!("{p}/art/1/overlay/1.png?{bad}"))
+                .await
+                .status,
+            400,
+            "{bad}"
+        );
+    }
     h.stop().await;
 }
 
