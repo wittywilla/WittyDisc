@@ -60,8 +60,14 @@ fn frames_go_after_their_length_on_a_stream() {
         read_frame(&mut r).unwrap().is_none(),
         "the end of the stream between frames"
     );
-    // Cut inside a frame: that's an error, not an end.
+    // Cut inside a frame, its length too: that's an error, not an end.
     assert!(read_frame(&mut &s[..10]).is_err());
+    for cut in 1..4 {
+        assert!(
+            matches!(read_frame(&mut &s[..cut]), Err(Error::Io(_))),
+            "{cut} bytes of a length"
+        );
+    }
 }
 
 #[test]
@@ -119,6 +125,15 @@ async fn the_same_on_a_tokio_stream() {
         Some(sectors())
     );
     assert!(nonblocking::read_frame(&mut b).await.unwrap().is_none());
+    let (mut a, mut b) = tokio::io::duplex(16);
+    tokio::io::AsyncWriteExt::write_all(&mut a, &[5, 0])
+        .await
+        .unwrap();
+    drop(a);
+    assert!(
+        matches!(nonblocking::read_frame(&mut b).await, Err(Error::Io(_))),
+        "two bytes of a length"
+    );
 }
 
 mod link {

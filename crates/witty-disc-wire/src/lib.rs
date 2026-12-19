@@ -205,12 +205,14 @@ pub fn write_frame(w: &mut impl Write, f: &Frame) -> Result<(), Error> {
 
 /// Reads a frame from a byte stream; `None` when the stream ended between frames.
 pub fn read_frame(r: &mut impl Read) -> Result<Option<Frame>, Error> {
+    // The stream may end between frames, before a frame's first byte; anywhere after, it was cut.
     let mut len = [0u8; 4];
-    match r.read_exact(&mut len) {
+    match r.read_exact(&mut len[..1]) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
         Err(e) => return Err(e.into()),
     }
+    r.read_exact(&mut len[1..])?;
     let n = u32::from_le_bytes(len) as usize;
     if n > MAX_FRAME {
         return Err(Error::TooBig(n));
@@ -238,11 +240,12 @@ pub mod nonblocking {
     /// Reads a frame; `None` when the stream ended between frames.
     pub async fn read_frame(r: &mut (impl AsyncRead + Unpin)) -> Result<Option<Frame>, Error> {
         let mut len = [0u8; 4];
-        match r.read_exact(&mut len).await {
+        match r.read_exact(&mut len[..1]).await {
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
             Err(e) => return Err(e.into()),
         }
+        r.read_exact(&mut len[1..]).await?;
         let n = u32::from_le_bytes(len) as usize;
         if n > MAX_FRAME {
             return Err(Error::TooBig(n));

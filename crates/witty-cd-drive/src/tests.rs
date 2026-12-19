@@ -108,6 +108,62 @@ fn an_image_opens_as_a_drive_and_reads_the_same_plain_and_verified() {
     );
 }
 
+/// A data CD of `sectors` Mode 1 sectors as a cue and its raw (2352-byte) image, and the user data
+/// it holds: sync, header (address and mode 1), 2048 bytes, and room for EDC and ECC.
+fn data_disc(dir: &Path, sectors: u32) -> (String, Vec<u8>) {
+    let (mut raw, mut data) = (Vec::new(), Vec::new());
+    for lsn in 0..sectors {
+        let lba = lsn + 150;
+        let bcd = |v: u32| ((v / 10) << 4 | v % 10) as u8;
+        raw.extend_from_slice(&[
+            0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0,
+        ]);
+        raw.extend_from_slice(&[bcd(lba / 4500), bcd(lba / 75 % 60), bcd(lba % 75), 1]);
+        let user: Vec<u8> = (0..2048u32).map(|i| ((lsn * 7 + i) % 253) as u8).collect();
+        raw.extend_from_slice(&user);
+        raw.extend_from_slice(&[0; 288]);
+        data.extend_from_slice(&user);
+    }
+    std::fs::write(dir.join("data.bin"), &raw).unwrap();
+    std::fs::write(
+        dir.join("data.cue"),
+        "FILE \"data.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n",
+    )
+    .unwrap();
+    (dir.join("data.cue").to_string_lossy().into_owned(), data)
+}
+
+/// A data disc's size is its sectors' user data exactly (libcdio's last LSN is the lead-out, not
+/// the last sector), and reads anywhere in it, an unaligned tail too, are its bytes.
+#[test]
+fn a_data_disc_is_its_user_data_to_the_last_byte() {
+    let dir = tempfile::tempdir().unwrap();
+    let (cue, data) = data_disc(dir.path(), 300);
+    let mut b = Libcdio::new();
+    let size = b.size(&cue).unwrap();
+    assert_eq!(size, data.len() as u64, "300 sectors of 2048 bytes");
+    let mut all = Vec::new();
+    let mut at = 0u64;
+    while at < size {
+        let n = (size - at).min(100_000) as u32;
+        all.extend(b.read_data(at, n).unwrap());
+        at += u64::from(n);
+    }
+    assert!(all == data, "the whole disc, read in unaligned pieces");
+    assert_eq!(
+        b.read_data(size - 5, 5).unwrap(),
+        &data[data.len() - 5..],
+        "its last bytes"
+    );
+    assert_eq!(
+        b.read_data(2047, 2).unwrap(),
+        &data[2047..2049],
+        "across a sector"
+    );
+    b.close();
+    assert_eq!(b.read_data(0, 1).unwrap_err().code(), Some(codes::NOT_OPEN));
+}
+
 #[test]
 fn a_track_before_a_data_session_ends_at_the_gap() {
     let (mut start, mut kind) = ([0i32; 100], [0u8; 100]);
