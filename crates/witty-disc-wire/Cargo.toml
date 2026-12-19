@@ -1,0 +1,25 @@
+[package]
+name = "witty-disc-wire"
+description = "Frames between a disc program and its native helper: a versioned JSON header line and raw bytes, as one socket message or length-prefixed on a byte stream"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", default-features = false, features = ["io-util"], optional = true }
+
+[features]
+default = []
+# Reading and writing frames on a tokio byte stream (a child's stdin and stdout).
+tokio = ["dep:tokio"]
+
+[dev-dependencies]
+tokio = { version = "1", default-features = false, features = ["io-util", "macros", "rt"] }
+
+[lints]
+workspace = true
