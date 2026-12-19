@@ -45,6 +45,19 @@ jobs:
       - run: cargo build -p witty-disc-image --no-default-features
       - run: cargo clippy -p witty-disc-image --all-targets --features audio -- -D warnings
       - run: cargo test -p witty-disc-image --features audio
+      # The drive helper as built: nothing it loads is named like a decryption library, and on
+      # Windows it needs no Visual C++ runtime (checked with the toolchain's llvm-objdump).
+      - name: The drive helper loads no decryption library
+        shell: bash
+        run: |
+          cargo build -q -p witty-cd-drive --release
+          rustup component add llvm-tools
+          objdump="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/llvm-objdump"
+          exe=target/release/witty-cd-drive; [ "$RUNNER_OS" = Windows ] && exe=$exe.exe
+          libs="$("$objdump" -p "$exe" | grep -E 'NEEDED|DLL Name|name /' || true)"
+          echo "$libs"
+          ! printf '%s' "$libs" | grep -Eiq 'dvdcss|aacs|bdplus' || { echo "::error::the drive helper links decryption code"; exit 1; }
+          ! printf '%s' "$libs" | grep -Eiq 'vcruntime|msvcp' || { echo "::error::the drive helper needs the Visual C++ runtime"; exit 1; }
       - name: No Go
         shell: bash
         run: test -z "$(git ls-files '*.go' go.mod go.sum)"
