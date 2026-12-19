@@ -6,7 +6,7 @@
   "calls": [
     {
       "name": "titles",
-      "summary": "A disc's titles with their lengths, chapter counts and the main one. Asked with a title (0: the main one), that title also has its scenes: each chapter's start, end, name and picture. A picture is an address relative to the server, the disc module's own thumb route as apps reach it; it is made when fetched, not when the titles are listed. A chapter the disc won't play has no picture.",
+      "summary": "A disc's titles with their lengths, chapter counts and the main one; asked with a title, that title's scenes too.",
       "request": {
         "type": "object",
         "required": [
@@ -23,7 +23,8 @@
             "type": "integer",
             "minimum": 0
           }
-        }
+        },
+        "description": "A disc's titles with their lengths, chapter counts and the main one. Asked with a title (0: the main one), that title also has its scenes: each chapter's start, end, name and picture. A picture is an address relative to the server, the disc module's own thumb route as apps reach it; it is made when fetched, not when the titles are listed. A chapter the disc won't play has no picture."
       },
       "response": {
         "type": "object",
@@ -123,7 +124,7 @@
     },
     {
       "name": "stream",
-      "summary": "Plays one title without the disc's menus, from a chapter (or from a second) and optionally to a second: the host's stream address and the length of what plays. Title 0 is the main one; chapter 0 is the start. from and to are seconds into the title, 0 <= from < to <= the title's length, else 422; from replaces chapter. A stream with a to ends by itself at to. preview asks for the cheapest stream (low power, at most 360 lines) that ends 5 minutes after its start when to is not given. The host also ends any stream that nobody has fetched a segment of for 60 seconds, so a preview that is dropped costs nothing after a minute.",
+      "summary": "Plays one title without the disc's menus, from a chapter or a second and optionally to a second, or as a cheap preview.",
       "request": {
         "type": "object",
         "required": [
@@ -153,7 +154,8 @@
           "preview": {
             "type": "boolean"
           }
-        }
+        },
+        "description": "Plays one title without the disc's menus, from a chapter (or from a second) and optionally to a second: the host's stream address and the length of what plays. Title 0 is the main one; chapter 0 is the start. from and to are seconds into the title, 0 <= from < to <= the title's length, else 422; from replaces chapter. A stream with a to ends by itself at to. preview asks for the cheapest stream (low power, at most 360 lines) that ends 5 minutes after its start when to is not given. The host also ends any stream that nobody has fetched a segment of for 60 seconds, so a preview that is dropped costs nothing after a minute."
       },
       "response": {
         "type": "object",
@@ -207,7 +209,7 @@
     },
     {
       "name": "media",
-      "summary": "A title's disc media for the server to play in one transcode, such as in a channel's playout: the media exactly as the host's transcode request takes it (file names, byte ranges, segments with their clocks, token), where the cut begins in it and how long the cut is. Nothing is rendered or transcoded by the call. Title 0 is the main one; from and to are seconds into the title as for stream, and a bad cut is a 422.",
+      "summary": "A title's disc media for the server to play in one transcode, with where the cut begins in it and how long it is.",
       "request": {
         "type": "object",
         "required": [
@@ -230,7 +232,8 @@
           "to": {
             "type": "number"
           }
-        }
+        },
+        "description": "A title's disc media for the server to play in one transcode, such as in a channel's playout: the media exactly as the host's transcode request takes it (file names, byte ranges, segments with their clocks, token), where the cut begins in it and how long the cut is. Nothing is rendered or transcoded by the call. Title 0 is the main one; from and to are seconds into the title as for stream, and a bad cut is a 422."
       },
       "response": {
         "type": "object",
