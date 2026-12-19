@@ -45,6 +45,11 @@ pub struct StreamOptions {
     pub hdr: bool,
     /// The picture's height in lines, 0 when unknown.
     pub picture_height: i64,
+    /// Seconds from `start` after which the stream ends by itself, 0 to play to the end. The host ends a stream
+    /// at a time with a playout entry (`item`, `title`, `from`, `to`): `start + length` is its `to`.
+    pub length: f64,
+    /// The tallest picture to make, in pixels (the transcode request's `maxHeight`), 0 for no limit.
+    pub max_height: i64,
 }
 
 /// The answer of a [`Streamer`].
@@ -83,6 +88,8 @@ pub fn options(media: &Media, p: &Presentation, low_power: bool) -> StreamOption
         start: media.start_sec,
         hdr: media.hdr,
         picture_height: media.picture_height,
+        length: 0.0,
+        max_height: 0,
     }
 }
 

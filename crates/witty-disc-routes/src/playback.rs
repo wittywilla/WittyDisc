@@ -2,20 +2,25 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! The `disc.playback` shared feature: what another module (a TV channel, a clip preview) needs to play a disc
-//! without its menus. `titles` lists a disc's titles with their lengths; `stream` plays one title, from a chapter,
-//! as the host's stream. A disc module offers it with [`playback`] and merges [`manifest_fragment`] into its manifest and ships [`CONTRACT`] ([`write_contract`]).
+//! without its menus. `titles` lists a disc's titles with their lengths, and for a title asked for its scenes with their
+//! pictures; `stream` plays one title, from a chapter or a second and to a second, as the host's stream. A disc module offers it with [`playback`] and merges [`manifest_fragment`] into its manifest and ships [`CONTRACT`] ([`write_contract`]).
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use witty::{Cx, Module, Problem};
-use witty_disc_session::{Info, Start, TitleInfo};
+use witty_disc_session::{Info, Media, Presentation, Start, TitleInfo};
 
-use crate::{Config, files::host_disc, stream};
+use crate::{Config, files::host_disc, stream, thumbs};
 
 /// The feature's name.
 pub const NAME: &str = "disc.playback";
 /// The contract's version.
-pub const VERSION: &str = "1.1.0";
+pub const VERSION: &str = "1.2.0";
+
+/// How long a preview with no end plays, in seconds.
+pub const PREVIEW_SEC: f64 = 300.0;
+/// The tallest picture of a preview, in pixels.
+pub const PREVIEW_HEIGHT: i64 = 360;
 
 /// The feature's contract: its calls and their schemas.
 pub const CONTRACT: &str = include_str!("../../../contract/disc.playback.json");
@@ -45,6 +50,12 @@ pub struct Ask {
     pub ttn: i64,
     /// The chapter to start at; 0 is the title's start.
     pub chapter: i64,
+    /// Seconds into the title to start at; replaces `chapter`.
+    pub from: Option<f64>,
+    /// Seconds into the title to stop at.
+    pub to: Option<f64>,
+    /// The cheapest stream, ending after five minutes when `to` is not given.
+    pub preview: bool,
 }
 
 /// The answer to `titles`.
@@ -78,24 +89,68 @@ pub struct Scene {
     pub n: i64,
     /// Seconds into the title.
     pub start: f64,
+    /// Seconds into the title where it ends: the next scene's start, the last the title's length.
+    pub end: f64,
     /// An administrator's name for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// Where apps draw its picture from, relative to the server: the module's `thumb` route. Left out when the
+    /// disc won't play the chapter.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
 }
 
-/// A title's scenes from its chapter starts and names: names that are empty or missing give no label.
-pub fn scenes(starts: &[f64], names: &[String]) -> Vec<Scene> {
+/// Where apps reach a module's own route: the server's proxy of it.
+pub fn module_route(module: &str, path: &str) -> String {
+    format!(
+        "/api/v2/modules/{}/{}",
+        escape(module),
+        path.trim_start_matches('/')
+    )
+}
+
+/// The address of a chapter's picture, as apps reach the module's `/discs/{item}/thumb/{ttn}/{n}` route.
+pub fn picture_address(module: &str, item: &str, ttn: i64, n: i64) -> String {
+    module_route(module, &format!("discs/{}/thumb/{ttn}/{n}", escape(item)))
+}
+
+/// A path segment with everything but unreserved characters percent-encoded.
+fn escape(segment: &str) -> String {
+    let mut out = String::with_capacity(segment.len());
+    for b in segment.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// A title's scenes from its chapter starts and names: names that are empty or missing give no label. A scene ends
+/// where the next starts, the last at `length`. `picture` gives a chapter's picture address (its number from 1), or
+/// `None` for a chapter the disc won't play.
+pub fn scenes(
+    starts: &[f64],
+    names: &[String],
+    length: f64,
+    picture: impl Fn(i64) -> Option<String>,
+) -> Vec<Scene> {
+    let clean = |v: f64| if v.is_finite() { v.max(0.0) } else { 0.0 };
     starts
         .iter()
         .enumerate()
-        .map(|(i, &start)| Scene {
-            n: i as i64 + 1,
-            start: if start.is_finite() {
-                start.max(0.0)
-            } else {
-                0.0
-            },
-            label: names.get(i).filter(|l| !l.trim().is_empty()).cloned(),
+        .map(|(i, &start)| {
+            let start = clean(start);
+            let n = i as i64 + 1;
+            let end = starts.get(i + 1).map_or(clean(length), |&e| clean(e));
+            Scene {
+                n,
+                start,
+                end: end.max(start),
+                label: names.get(i).filter(|l| !l.trim().is_empty()).cloned(),
+                picture: picture(n),
+            }
         })
         .collect()
 }
@@ -110,7 +165,7 @@ pub struct Playout {
     pub url: String,
     /// The same token is the same stream.
     pub token: String,
-    /// The title's length in seconds.
+    /// The length of what plays, in seconds: the title's, or the cut's when `from`, `to` or `preview` is asked.
     pub duration_sec: f64,
 }
 
@@ -162,14 +217,18 @@ async fn titles(cfg: Config, cx: Cx, q: Value) -> Result<Titles, Problem> {
     let want = ask.ttn;
     let (info, starts) = with_disc(&cfg, &cx, &ask.item, move |s| {
         let info = s.info();
-        // Only the title asked for is started, to read its chapter starts: a disc may have hundreds.
+        // Only the title asked for is started, to read its chapter starts: a disc may have hundreds. Each chapter
+        // is started too, to know whether the disc plays it; no picture is made here.
         let starts = asked_title
             .then(|| chosen(&info, want).map(|t| t.n))
             .flatten()
             .and_then(|ttn| {
-                s.start(&Start::Title { ttn, chapter: 0 })
-                    .title
-                    .map(|v| (ttn, v.chapters))
+                let v = s.start(&Start::Title { ttn, chapter: 0 }).title?;
+                let playable: Vec<bool> = thumbs::chapters_of(s, ttn)
+                    .iter()
+                    .map(Option::is_some)
+                    .collect();
+                Some((ttn, v.chapters, playable))
             });
         (info, starts)
     })
@@ -183,7 +242,7 @@ async fn titles(cfg: Config, cx: Cx, q: Value) -> Result<Titles, Problem> {
         ));
     }
     let names = match (&starts, &cfg.labels) {
-        (Some((ttn, _)), Some(l)) => l.chapter_names(&cx, &ask.item, *ttn).await,
+        (Some((ttn, _, _)), Some(l)) => l.chapter_names(&cx, &ask.item, *ttn).await,
         _ => vec![],
     };
     let titles = info
@@ -192,8 +251,16 @@ async fn titles(cfg: Config, cx: Cx, q: Value) -> Result<Titles, Problem> {
         .map(|t| {
             let scenes = starts
                 .as_ref()
-                .filter(|(n, _)| *n == t.n)
-                .map(|(_, c)| scenes(c, &names));
+                .filter(|(n, _, _)| *n == t.n)
+                .map(|(n, c, playable)| {
+                    scenes(c, &names, t.duration, |chapter| {
+                        usize::try_from(chapter - 1)
+                            .ok()
+                            .and_then(|i| playable.get(i))
+                            .filter(|ok| **ok)
+                            .map(|_| picture_address(cfg.module, &ask.item, *n, chapter))
+                    })
+                });
             Title { info: t, scenes }
         })
         .collect();
@@ -204,38 +271,163 @@ async fn titles(cfg: Config, cx: Cx, q: Value) -> Result<Titles, Problem> {
     })
 }
 
-async fn play(cfg: Config, cx: Cx, q: Value) -> Result<Playout, Problem> {
-    let ask: Ask = serde_json::from_value(q).map_err(|e| bad(&e.to_string()))?;
-    let low_power = (cfg.prefs)(&cx.host().get_settings().await?).low_power;
-    let (title, found) = with_disc(&cfg, &cx, &ask.item, move |s| {
+/// Checks a cut against the title's length: `from` and `to` are finite, and 0 <= from < to <= length. A title whose
+/// length the disc doesn't say has no upper limit to check.
+fn check_cut(from: Option<f64>, to: Option<f64>, length: f64) -> Result<(), String> {
+    for (name, v) in [("from", from), ("to", to)] {
+        if let Some(v) = v
+            && !v.is_finite()
+        {
+            return Err(format!("{name} is not a number of seconds"));
+        }
+    }
+    let known = length > 0.0;
+    if let Some(f) = from {
+        if f < 0.0 {
+            return Err("from is before the title's start".into());
+        }
+        if known && f >= length {
+            return Err(format!(
+                "from is not inside the title, which is {length} seconds long"
+            ));
+        }
+    }
+    if let Some(t) = to {
+        if known && t > length {
+            return Err(format!("to is after the title's end, {length} seconds"));
+        }
+        if t <= from.unwrap_or(0.0) {
+            return Err("to is not after where the stream starts".into());
+        }
+    }
+    Ok(())
+}
+
+/// Starts the title asked for at `from` (or its chapter) and checks the cut: the title, and the media and
+/// presentation where it begins. A missing title is 404; a bad cut 422.
+async fn begin(
+    cfg: &Config,
+    cx: &Cx,
+    ask: &Ask,
+) -> Result<(TitleInfo, Media, Presentation), Problem> {
+    let (ttn, chapter) = (ask.ttn, ask.chapter.max(0));
+    let (from, to) = (ask.from, ask.to);
+    with_disc(cfg, cx, &ask.item, move |s| {
         let info = s.info();
-        let title = chosen(&info, ask.ttn).cloned()?;
-        let p = s.start(&Start::Title {
-            ttn: title.n,
-            chapter: ask.chapter.max(0),
-        });
+        let title = chosen(&info, ttn).cloned()?;
+        if let Err(why) = check_cut(from, to, title.duration) {
+            return Some(Err(why));
+        }
+        let p = match from {
+            // A second asks for the chapter it falls in: the title's chapter starts say which.
+            Some(sec) => {
+                let first = s.start(&Start::Title {
+                    ttn: title.n,
+                    chapter: 0,
+                });
+                let starts = first.title.map(|v| v.chapters).unwrap_or_default();
+                let chapter = starts
+                    .iter()
+                    .rposition(|c| *c <= sec)
+                    .map_or(1, |i| i as i64 + 1);
+                s.start(&Start::From {
+                    ttn: title.n,
+                    chapter,
+                    sec,
+                })
+            }
+            None => s.start(&Start::Title {
+                ttn: title.n,
+                chapter,
+            }),
+        };
         let media = p.media.clone()?;
-        Some((title, (media, p)))
+        Some(Ok((title, media, p)))
     })
     .await?
-    .ok_or_else(|| Problem::new(404, "DISC404", "The disc has no such title", ""))?;
-    let (media, p) = found;
-    let opts = stream::options(&media, &p, low_power);
+    .ok_or_else(|| Problem::new(404, "DISC404", "The disc has no such title", ""))?
+    .map_err(|why| bad(&why))
+}
+
+/// The answer to `media`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MediaAnswer {
+    /// The title's media, as the host's `DiscMedia`.
+    pub media: Media,
+    /// Seconds into the media where the cut begins.
+    pub start: f64,
+    /// How long the cut is, in seconds.
+    pub length: f64,
+}
+
+async fn media(cfg: Config, cx: Cx, q: Value) -> Result<MediaAnswer, Problem> {
+    let ask: Ask = serde_json::from_value(q).map_err(|e| bad(&e.to_string()))?;
+    let (title, media, _) = begin(&cfg, &cx, &ask).await?;
+    let start = ask.from.unwrap_or(media.start_sec);
+    let end = ask.to.unwrap_or(title.duration);
+    if ask.to.is_some() && end <= start {
+        return Err(bad("to is not after where the stream starts"));
+    }
+    Ok(MediaAnswer {
+        media,
+        start,
+        length: (end - start).max(0.0),
+    })
+}
+
+async fn play(cfg: Config, cx: Cx, q: Value) -> Result<Playout, Problem> {
+    let ask: Ask = serde_json::from_value(q).map_err(|e| bad(&e.to_string()))?;
+    let (from, to, preview) = (ask.from, ask.to, ask.preview);
+    let low_power = preview || (cfg.prefs)(&cx.host().get_settings().await?).low_power;
+    let (title, media, p) = begin(&cfg, &cx, &ask).await?;
+    let mut opts = stream::options(&media, &p, low_power);
+    let cut = from.is_some() || to.is_some() || preview;
+    let mut duration_sec = title.duration;
+    if cut {
+        if let Some(f) = from {
+            opts.start = f;
+        }
+        let end = to.unwrap_or_else(|| {
+            if preview {
+                let stop = opts.start + PREVIEW_SEC;
+                if title.duration > 0.0 {
+                    stop.min(title.duration)
+                } else {
+                    stop
+                }
+            } else {
+                title.duration
+            }
+        });
+        if to.is_some() && end <= opts.start {
+            return Err(bad("to is not after where the stream starts"));
+        }
+        // A title of unknown length with no end asked gives 0: the host plays to the end.
+        let length = (end - opts.start).max(0.0);
+        if to.is_some() || preview {
+            opts.length = length;
+        }
+        duration_sec = length;
+    }
+    if preview {
+        opts.max_height = PREVIEW_HEIGHT;
+    }
     let s = cfg.streamer.stream(&cx, &ask.item, &media, opts).await?;
     Ok(Playout {
         ttn: title.n,
         url: s.url,
         token: s.token,
-        duration_sec: title.duration,
+        duration_sec,
     })
 }
 
 /// Offers `disc.playback` on `module`.
 pub fn playback(module: Module, cfg: &Config) -> Module {
-    let (a, b) = (cfg.clone(), cfg.clone());
+    let (a, b, c) = (cfg.clone(), cfg.clone(), cfg.clone());
     module
         .feature(NAME, "titles", move |cx, q| titles(a.clone(), cx, q))
         .feature(NAME, "stream", move |cx, q| play(b.clone(), cx, q))
+        .feature(NAME, "media", move |cx, q| media(c.clone(), cx, q))
 }
 
 #[cfg(test)]
@@ -254,14 +446,47 @@ mod tests {
     #[test]
     fn scenes_start_where_the_disc_says_and_carry_only_real_names() {
         let names = vec![String::new(), "The harbour".into()];
-        let got = scenes(&[0.0, 600.5, f64::NAN, 1800.0], &names);
+        let got = scenes(&[0.0, 600.5, f64::NAN, 1800.0], &names, 3600.0, |n| {
+            (n != 2).then(|| format!("/p/{n}"))
+        });
         assert_eq!(
             got.iter().map(|s| (s.n, s.start)).collect::<Vec<_>>(),
             [(1, 0.0), (2, 600.5), (3, 0.0), (4, 1800.0)]
         );
         assert_eq!(
+            got.iter().map(|s| s.end).collect::<Vec<_>>(),
+            // A scene never ends before it starts: the second's unreadable successor gives it no length.
+            [600.5, 600.5, 1800.0, 3600.0]
+        );
+        assert_eq!(
+            got.iter().map(|s| s.picture.as_deref()).collect::<Vec<_>>(),
+            [Some("/p/1"), None, Some("/p/3"), Some("/p/4")]
+        );
+        assert_eq!(
             got.iter().map(|s| s.label.as_deref()).collect::<Vec<_>>(),
             [None, Some("The harbour"), None, None]
+        );
+    }
+
+    #[test]
+    fn a_cut_is_inside_the_title_and_forwards() {
+        assert!(check_cut(None, None, 100.0).is_ok());
+        assert!(check_cut(Some(0.0), Some(100.0), 100.0).is_ok());
+        assert!(check_cut(Some(100.0), None, 100.0).is_err());
+        assert!(check_cut(Some(-1.0), None, 100.0).is_err());
+        assert!(check_cut(Some(50.0), Some(50.0), 100.0).is_err());
+        assert!(check_cut(Some(60.0), Some(50.0), 100.0).is_err());
+        assert!(check_cut(None, Some(101.0), 100.0).is_err());
+        assert!(check_cut(None, Some(0.0), 100.0).is_err());
+        assert!(check_cut(Some(f64::NAN), None, 100.0).is_err());
+        assert!(check_cut(Some(5.0), Some(f64::INFINITY), 0.0).is_err());
+    }
+
+    #[test]
+    fn pictures_are_the_modules_thumb_route_under_the_servers_module_path() {
+        assert_eq!(
+            picture_address("dvd", "7 a", 1, 2),
+            "/api/v2/modules/dvd/discs/7%20a/thumb/1/2"
         );
     }
 

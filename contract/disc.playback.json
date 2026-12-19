@@ -2,11 +2,11 @@
   "$schema": "https://schemas.wittymediaserver.com/module/7/feature.json",
   "name": "disc.playback",
   "title": "Disc playback",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "calls": [
     {
       "name": "titles",
-      "summary": "A disc's titles with their lengths, chapter counts and the main one. Asked with a title (0: the main one), that title also has its scenes: each chapter's start and name.",
+      "summary": "A disc's titles with their lengths, chapter counts and the main one; asked with a title, that title's scenes too.",
       "request": {
         "type": "object",
         "required": [
@@ -23,7 +23,8 @@
             "type": "integer",
             "minimum": 0
           }
-        }
+        },
+        "description": "A disc's titles with their lengths, chapter counts and the main one. Asked with a title (0: the main one), that title also has its scenes: each chapter's start, end, name and picture. A picture is an address relative to the server, the disc module's own thumb route as apps reach it; it is made when fetched, not when the titles are listed. A chapter the disc won't play has no picture."
       },
       "response": {
         "type": "object",
@@ -70,7 +71,8 @@
                     "type": "object",
                     "required": [
                       "n",
-                      "start"
+                      "start",
+                      "end"
                     ],
                     "properties": {
                       "n": {
@@ -83,6 +85,14 @@
                       },
                       "label": {
                         "type": "string"
+                      },
+                      "end": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "picture": {
+                        "type": "string",
+                        "minLength": 1
                       }
                     }
                   }
@@ -114,7 +124,7 @@
     },
     {
       "name": "stream",
-      "summary": "Plays one title from a chapter, without the disc's menus: the host's stream address and the title's length. Title 0 is the main one; chapter 0 is the start.",
+      "summary": "Plays one title without the disc's menus, from a chapter or a second and optionally to a second, or as a cheap preview.",
       "request": {
         "type": "object",
         "required": [
@@ -134,8 +144,18 @@
           "chapter": {
             "type": "integer",
             "minimum": 0
+          },
+          "from": {
+            "type": "number"
+          },
+          "to": {
+            "type": "number"
+          },
+          "preview": {
+            "type": "boolean"
           }
-        }
+        },
+        "description": "Plays one title without the disc's menus, from a chapter (or from a second) and optionally to a second: the host's stream address and the length of what plays. Title 0 is the main one; chapter 0 is the start. from and to are seconds into the title, 0 <= from < to <= the title's length, else 422; from replaces chapter. A stream with a to ends by itself at to. preview asks for the cheapest stream (low power, at most 360 lines) that ends 5 minutes after its start when to is not given. The host also ends any stream that nobody has fetched a segment of for 60 seconds, so a preview that is dropped costs nothing after a minute."
       },
       "response": {
         "type": "object",
@@ -157,7 +177,8 @@
           },
           "durationSec": {
             "type": "number",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The title's length, or the cut's length when from, to or preview is given."
           }
         }
       },
@@ -167,6 +188,174 @@
             "item": "404",
             "ttn": 0,
             "chapter": 2
+          },
+          "problem": {
+            "status": 404
+          }
+        },
+        {
+          "request": {
+            "item": "404",
+            "ttn": 0,
+            "from": 10,
+            "to": 70,
+            "preview": true
+          },
+          "problem": {
+            "status": 404
+          }
+        }
+      ]
+    },
+    {
+      "name": "media",
+      "summary": "A title's disc media for the server to play in one transcode, with where the cut begins in it and how long it is.",
+      "request": {
+        "type": "object",
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "ttn": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "from": {
+            "type": "number"
+          },
+          "to": {
+            "type": "number"
+          }
+        },
+        "description": "A title's disc media for the server to play in one transcode, such as in a channel's playout: the media exactly as the host's transcode request takes it (file names, byte ranges, segments with their clocks, token), where the cut begins in it and how long the cut is. Nothing is rendered or transcoded by the call. Title 0 is the main one; from and to are seconds into the title as for stream, and a bad cut is a 422."
+      },
+      "response": {
+        "type": "object",
+        "required": [
+          "media",
+          "start",
+          "length"
+        ],
+        "properties": {
+          "media": {
+            "type": "object",
+            "description": "The host's DiscMedia.",
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "token": {
+                "type": "string"
+              },
+              "container": {
+                "type": "string"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "extents": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                }
+              },
+              "segments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "bytes",
+                    "startSec",
+                    "durationSec"
+                  ],
+                  "properties": {
+                    "bytes": {
+                      "type": "integer"
+                    },
+                    "startSec": {
+                      "type": "number"
+                    },
+                    "durationSec": {
+                      "type": "number"
+                    },
+                    "basePts": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              },
+              "video": {
+                "type": "integer"
+              },
+              "audio": {
+                "type": "integer"
+              },
+              "audioFirst": {
+                "type": "boolean"
+              },
+              "frontOnly": {
+                "type": "boolean"
+              },
+              "loop": {
+                "type": "boolean"
+              },
+              "durationSec": {
+                "type": "number"
+              },
+              "stillSec": {
+                "type": "number"
+              },
+              "deinterlace": {
+                "type": "boolean"
+              },
+              "aspect": {
+                "type": "string"
+              },
+              "startSec": {
+                "type": "number"
+              },
+              "startOffset": {
+                "type": "integer"
+              },
+              "startAt": {
+                "type": "number"
+              },
+              "startPts": {
+                "type": "integer"
+              }
+            }
+          },
+          "start": {
+            "type": "number",
+            "minimum": 0
+          },
+          "length": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      },
+      "examples": [
+        {
+          "request": {
+            "item": "404",
+            "ttn": 0,
+            "from": 10,
+            "to": 70
           },
           "problem": {
             "status": 404

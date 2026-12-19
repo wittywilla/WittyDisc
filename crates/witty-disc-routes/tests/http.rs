@@ -39,6 +39,7 @@ impl Session for Fake {
             titles: vec![TitleInfo {
                 n: 1,
                 chapters: 3,
+                duration: 3600.0,
                 ..Default::default()
             }],
             ..Default::default()
@@ -48,9 +49,12 @@ impl Session for Fake {
         self.serial += 1;
         let start_sec = match how {
             Start::Title { chapter, .. } => *chapter as f64 * 10.0,
+            Start::From { sec, .. } => *sec,
             _ => 0.0,
         };
-        let title = matches!(how, Start::Title { .. }).then(|| TitleView {
+        // The disc won't play its third chapter (a parental limit, say).
+        let unplayable = matches!(how, Start::Title { chapter: 3, .. });
+        let title = matches!(how, Start::Title { .. } | Start::From { .. }).then(|| TitleView {
             ttn: 1,
             chapter: 1,
             chapters: vec![0.0, 600.5, 1800.0],
@@ -60,9 +64,19 @@ impl Session for Fake {
             kind: "menu".into(),
             serial: self.serial,
             title,
-            media: Some(Media {
+            media: (!unplayable).then(|| Media {
                 kind: "clip".into(),
                 token: "t1".into(),
+                container: "mpegts".into(),
+                files: vec!["BDMV/STREAM/00001.m2ts".into()],
+                extents: vec![[0, 0, 4096], [0, 8192, 2048]],
+                segments: vec![Segment {
+                    bytes: 6144,
+                    start_sec: 0.0,
+                    duration: 3600.0,
+                    base_pts: -1,
+                }],
+                duration: 3600.0,
                 start_sec,
                 ..Default::default()
             }),
@@ -132,15 +146,21 @@ impl Streamer for Fixed {
         _: &'a witty::Cx,
         _: &'a str,
         media: &'a Media,
-        _: StreamOptions,
+        opts: StreamOptions,
     ) -> Started<'a> {
         let token = media.token.clone();
-        Box::pin(async move {
-            Ok(Stream {
-                url: "/hls/fixed".into(),
-                token,
-            })
-        })
+        // The module runs in its own process, so the test sees what the streamer was asked only through the
+        // address: a stream with nothing special asked keeps the plain one.
+        let url = if opts.length > 0.0 || opts.low_power || opts.max_height > 0 || opts.start > 0.0
+        {
+            format!(
+                "/hls/fixed?start={}&length={}&lowPower={}&maxHeight={}",
+                opts.start, opts.length, opts.low_power, opts.max_height
+            )
+        } else {
+            "/hls/fixed".into()
+        };
+        Box::pin(async move { Ok(Stream { url, token }) })
     }
     fn still<'a>(&'a self, _: &'a witty::Cx, _: &'a str, _: &'a Media, _: f64) -> Picture<'a> {
         Box::pin(async { Ok(JPG.to_vec()) })
@@ -1003,7 +1023,12 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
         .unwrap();
     assert_eq!(
         t1["titles"][0]["scenes"],
-        json!([{"n": 1, "start": 0.0}, {"n": 2, "start": 600.5, "label": "The harbour"}, {"n": 3, "start": 1800.0}])
+        json!([
+            {"n": 1, "start": 0.0, "end": 600.5, "picture": "/api/v2/modules/test/discs/7/thumb/1/1"},
+            {"n": 2, "start": 600.5, "end": 1800.0, "label": "The harbour", "picture": "/api/v2/modules/test/discs/7/thumb/1/2"},
+            // The disc won't play the third chapter: no picture. It ends where the title does.
+            {"n": 3, "start": 1800.0, "end": 3600.0}
+        ])
     );
     let e = c
         .call_feature("disc.playback", "titles", &json!({"item": "7", "ttn": 9}))
@@ -1020,7 +1045,11 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
         .await
         .unwrap();
     assert_eq!(s["ttn"], 1);
-    assert_eq!(s["url"], "/hls/fixed");
+    // Chapter 2 of the fake disc starts 20 seconds in.
+    assert_eq!(
+        s["url"],
+        "/hls/fixed?start=20&length=0&lowPower=false&maxHeight=0"
+    );
     assert_eq!(s["durationSec"], t["titles"][0]["durationSec"]);
     // No such title, not a disc, and a copy-protected disc are each refused.
     let e = c
@@ -1069,4 +1098,173 @@ async fn every_example_of_disc_playback_is_answered_as_its_contract_says() {
         }
     }
     assert!(n >= 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_starts_at_from_and_stops_by_itself_at_to() {
+    let (_dir, h) = start();
+    let uses = ["features.use".to_owned()];
+    let c = h.client_with(Some(&sam()), &uses);
+    let stream = |q: Value| {
+        let c = &c;
+        async move { c.call_feature("disc.playback", "stream", &q).await }
+    };
+    // The start and the length reach the streamer; the answer's length is the cut's.
+    let s = stream(json!({"item": "7", "from": 100, "to": 160}))
+        .await
+        .unwrap();
+    assert_eq!(
+        s["url"],
+        "/hls/fixed?start=100&length=60&lowPower=false&maxHeight=0"
+    );
+    assert_eq!(s["durationSec"], 60.0);
+    // From alone plays to the title's end, with no end for the host to impose.
+    let s = stream(json!({"item": "7", "from": 3000})).await.unwrap();
+    assert_eq!(
+        s["url"],
+        "/hls/fixed?start=3000&length=0&lowPower=false&maxHeight=0"
+    );
+    assert_eq!(s["durationSec"], 600.0);
+    // To alone ends from the start of the title.
+    let s = stream(json!({"item": "7", "to": 90})).await.unwrap();
+    assert_eq!(
+        s["url"],
+        "/hls/fixed?start=0&length=90&lowPower=false&maxHeight=0"
+    );
+    // from replaces chapter.
+    let s = stream(json!({"item": "7", "chapter": 2, "from": 5, "to": 15}))
+        .await
+        .unwrap();
+    assert_eq!(
+        s["url"],
+        "/hls/fixed?start=5&length=10&lowPower=false&maxHeight=0"
+    );
+    // Outside the title, reversed, empty, negative: 422 with a plain detail.
+    for q in [
+        json!({"item": "7", "from": 3600}),
+        json!({"item": "7", "from": 4000}),
+        json!({"item": "7", "to": 3601}),
+        json!({"item": "7", "from": 200, "to": 100}),
+        json!({"item": "7", "from": 100, "to": 100}),
+        json!({"item": "7", "from": -1}),
+        json!({"item": "7", "to": 0}),
+        json!({"item": "7", "chapter": 2, "to": 10}),
+    ] {
+        let e = stream(q.clone()).await.unwrap_err();
+        assert_eq!(e.status, 422, "{q}");
+        assert!(!e.detail.is_empty(), "{q}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_preview_is_low_power_small_and_ends_after_five_minutes() {
+    let (_dir, h) = start();
+    let uses = ["features.use".to_owned()];
+    let c = h.client_with(Some(&sam()), &uses);
+    let s = c
+        .call_feature(
+            "disc.playback",
+            "stream",
+            &json!({"item": "7", "preview": true}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        s["url"],
+        "/hls/fixed?start=0&length=300&lowPower=true&maxHeight=360"
+    );
+    assert_eq!(s["durationSec"], 300.0);
+    // It counts from where it starts, and an end that is asked for is kept.
+    let s = c
+        .call_feature(
+            "disc.playback",
+            "stream",
+            &json!({"item": "7", "from": 1000, "preview": true}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        s["url"],
+        "/hls/fixed?start=1000&length=300&lowPower=true&maxHeight=360"
+    );
+    let s = c
+        .call_feature(
+            "disc.playback",
+            "stream",
+            &json!({"item": "7", "from": 1000, "to": 1030, "preview": true}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        s["url"],
+        "/hls/fixed?start=1000&length=30&lowPower=true&maxHeight=360"
+    );
+    // Near the title's end it stops there.
+    let s = c
+        .call_feature(
+            "disc.playback",
+            "stream",
+            &json!({"item": "7", "from": 3500, "preview": true}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(s["durationSec"], 100.0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn media_gives_the_titles_disc_media_and_where_the_cut_falls_in_it() {
+    let (_dir, h) = start();
+    let uses = ["features.use".to_owned()];
+    let c = h.client_with(Some(&sam()), &uses);
+    let ask = |q: Value| {
+        let c = &c;
+        async move { c.call_feature("disc.playback", "media", &q).await }
+    };
+    // The main title: its media as the host takes it, and the whole title as the cut.
+    let m = ask(json!({"item": "7", "ttn": 0})).await.unwrap();
+    assert_eq!(m["media"]["type"], "clip");
+    assert_eq!(m["media"]["token"], "t1");
+    assert_eq!(m["media"]["container"], "mpegts");
+    assert_eq!(m["media"]["files"], json!(["BDMV/STREAM/00001.m2ts"]));
+    assert_eq!(
+        m["media"]["extents"],
+        json!([[0, 0, 4096], [0, 8192, 2048]])
+    );
+    assert_eq!(
+        m["media"]["segments"],
+        json!([{"bytes": 6144, "startSec": 0.0, "durationSec": 3600.0, "basePts": -1}])
+    );
+    assert_eq!(m["media"]["durationSec"], 3600.0);
+    assert_eq!(
+        (m["start"].as_f64(), m["length"].as_f64()),
+        (Some(0.0), Some(3600.0))
+    );
+    // A cut: where it begins in the media, and its length.
+    let m = ask(json!({"item": "7", "from": 100, "to": 160}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (m["start"].as_f64(), m["length"].as_f64()),
+        (Some(100.0), Some(60.0))
+    );
+    let m = ask(json!({"item": "7", "from": 3000})).await.unwrap();
+    assert_eq!(
+        (m["start"].as_f64(), m["length"].as_f64()),
+        (Some(3000.0), Some(600.0))
+    );
+    // A bad range is a 422, a missing title a 404.
+    for q in [
+        json!({"item": "7", "from": 200, "to": 100}),
+        json!({"item": "7", "to": 3601}),
+        json!({"item": "7", "from": 3600}),
+    ] {
+        assert_eq!(ask(q).await.unwrap_err().status, 422);
+    }
+    assert_eq!(
+        ask(json!({"item": "7", "ttn": 9}))
+            .await
+            .unwrap_err()
+            .status,
+        404
+    );
 }

@@ -161,7 +161,7 @@ installed).
 ## The `disc.playback` shared feature
 
 Another module, such as WittyTV's disc channels and clip preview, plays a disc's titles without its menus
-through the shared feature `disc.playback` 1.1.0. The contract is `contract/disc.playback.json`.
+through the shared feature `disc.playback` 1.2.0. The contract is `contract/disc.playback.json`.
 
 | Call | Request | Answer |
 |---|---|---|
