@@ -151,7 +151,7 @@ fn chd_hunks_that_point_at_each_other_are_damage_not_a_loop() {
     });
 }
 
-/// An Alcohol descriptor claiming the most sessions and blocks its fields can say, read over
+/// An MDS descriptor claiming the most sessions and blocks its fields can say, read over
 /// whatever follows: a bounded number of steps, the repeats and nonsense left out.
 #[test]
 fn an_mds_claiming_every_session_and_block_it_can_is_bounded() {

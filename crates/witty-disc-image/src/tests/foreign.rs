@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! foreign_test.go. Go's package-level `ForeignAudio` is the [`Fs`]'s `foreign_audio` here.
+//! Audio in formats the engine doesn't read itself, which the [`Fs`]'s `foreign_audio` converts.
 
 use crate::{
     Disc, ErrorKind,
@@ -77,7 +77,7 @@ fn sheet_over_a_foreign_file() {
     );
     let err = Disc::open(none, &sheet).unwrap_err();
     assert!(
-        err.is(ErrorKind::Unsupported),
+        err.kind() == ErrorKind::Unsupported,
         "with nothing to read it: {err}"
     );
 
@@ -90,7 +90,7 @@ fn sheet_over_a_foreign_file() {
     let err = Disc::open(failing.clone(), &sheet).unwrap_err();
     let asked = failing.asked.lock().unwrap().clone();
     assert!(
-        err.is(ErrorKind::Unsupported) && asked.as_ref() == Some(&audio),
+        err.kind() == ErrorKind::Unsupported && asked.as_ref() == Some(&audio),
         "a reader that fails: {err}, asked {asked:?}"
     );
 
@@ -99,7 +99,7 @@ fn sheet_over_a_foreign_file() {
     let not_flac = foreign(Some(Box::new(move |_| Ok(same.clone()))));
     let err = Disc::open(not_flac, &sheet).unwrap_err();
     assert!(
-        err.is(ErrorKind::Unsupported),
+        err.kind() == ErrorKind::Unsupported,
         "an answer that isn't FLAC: {err}"
     );
 }

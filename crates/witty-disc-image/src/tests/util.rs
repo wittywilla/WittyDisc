@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Helpers the test files share (wittycd_test.go's tone, write, wavFile, hasWarning, makePacks and
-//! fuzz_test.go's exercise), and a small deterministic generator for the fuzz tests. Owner: CORE.
+//! Helpers the test files share (tones, files, WAV files, warnings, CD-TEXT packs and a reader that
+//! exercises an opened disc), and a small deterministic generator for the fuzz tests. Owner: CORE.
 //!
 //! Tests use tones generated here. No audio is kept in the repository.
 #![allow(dead_code)]
@@ -103,7 +103,7 @@ pub(crate) fn read_all(s: &Stream) -> Vec<u8> {
     b
 }
 
-/// Reads what an opened disc says it has, the way a player would (fuzz_test.go's exercise).
+/// Reads what an opened disc says it has, the way a player would.
 pub(crate) fn exercise(d: Arc<Disc>) {
     let _ = d.toc().music_brainz_id();
     let _ = d.toc().cddb_id();

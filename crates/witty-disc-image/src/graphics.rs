@@ -8,9 +8,7 @@
 //! the audio.
 
 use crate::{
-    Disc, Error, MAX_SECTORS, Result, SECTOR_BYTES, Subcode,
-    cue::CueFile,
-    disc::{first_existing, with_ext},
+    Disc, Error, MAX_SECTORS, Result, SECTOR_BYTES, Subcode, cue::CueFile, disc::first_existing,
 };
 use std::path::Path;
 
@@ -55,7 +53,7 @@ impl Disc {
     pub(crate) fn find_graphics(&mut self, sheet: &Path, files: &[CueFile]) {
         if let Some(p) = first_existing(
             self.fs.as_ref(),
-            &[with_ext(sheet, ".cdg"), with_ext(sheet, ".CDG")],
+            &[sheet.with_extension("cdg"), sheet.with_extension("CDG")],
         ) {
             self.use_cdg_file(&p);
             return;

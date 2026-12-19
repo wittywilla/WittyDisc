@@ -7,13 +7,13 @@
 //! (a generated pregap). An [`Extent`](crate::Extent) says where a run of sectors comes from.
 
 use crate::{
-    Disc, Error, ErrorKind, Result, SAMPLE_RATE, SECTOR_BYTES,
-    disc::{base_name, dir_of, ext_of, quote},
+    Disc, Error, Result, SAMPLE_RATE, SECTOR_BYTES,
+    disc::{ext_lower, folder_of, name_of, shown, stem_of},
     fs::{Fs, ReadAt, Src, read_exact_at},
 };
 use std::{
     io,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 /// The audio inside a file a sheet points at.
@@ -31,40 +31,24 @@ pub(crate) struct AudioFile {
     pub(crate) declared: bool,
 }
 
-/// Go's `filepath.Clean` of a relative, slash-separated path.
-fn clean_rel(path: &str) -> String {
-    let mut out: Vec<&str> = Vec::new();
-    for part in path.split('/') {
+/// A name from a sheet as a path inside the sheet's folder: only plain parts, with `.` dropped
+/// and `..` allowed to undo an earlier part. A name that is empty, absolute, has a drive or climbs
+/// out of the folder gives nothing, which is what keeps a sheet from naming files elsewhere.
+fn local_path(name: &str) -> Option<PathBuf> {
+    let mut out = PathBuf::new();
+    for part in Path::new(name).components() {
         match part {
-            "" | "." => {}
-            ".." => {
-                if matches!(out.last(), Some(p) if *p != "..") {
-                    out.pop();
-                } else {
-                    out.push("..");
+            Component::Normal(p) => out.push(p),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    return None;
                 }
             }
-            p => out.push(p),
+            Component::RootDir | Component::Prefix(_) => return None,
         }
     }
-    if out.is_empty() {
-        ".".into()
-    } else {
-        out.join("/")
-    }
-}
-
-/// Go's `filepath.IsLocal` for a slash-separated name: not empty, not absolute, and not climbing out.
-fn is_local(path: &str) -> bool {
-    if path.is_empty() || path.starts_with('/') {
-        return false;
-    }
-    let path = if path.split('/').any(|p| p == "." || p == "..") {
-        clean_rel(path)
-    } else {
-        path.to_string()
-    };
-    !(path == ".." || path.starts_with("../"))
+    (!out.as_os_str().is_empty()).then_some(out)
 }
 
 /// Finds a file a sheet names. A sheet is someone else's text, so it can only ever reach files in
@@ -76,38 +60,36 @@ pub(crate) fn resolve_beside(fs: &dyn Fs, dir: &Path, name: &str) -> Result<Path
     if name.is_empty() || name.contains('\0') {
         return Err(Error::other("a sheet names a file with no usable name"));
     }
-    let mut rel = name.to_string();
-    if !is_local(&rel) || name.contains(':') {
-        let last = &name[name.rfind(['/', ':']).map_or(0, |i| i + 1)..];
-        if last.is_empty() || last == "." || last == ".." {
-            return Err(Error::other(format!(
-                "a sheet names {}, which can't be used",
-                quote(name)
-            )));
-        }
-        rel = last.to_string();
-    }
-    let rel = clean_rel(&rel);
-    let wanted = if rel == "." {
-        dir.to_path_buf()
+    // A colon means a drive or a stream, which a sheet from another system may carry.
+    let local = if name.contains(':') {
+        None
     } else {
-        dir.join(&rel)
+        local_path(name)
     };
+    let rel = match local {
+        Some(rel) => rel,
+        None => {
+            let last = name.rsplit(['/', ':']).next().unwrap_or_default();
+            if matches!(last, "" | "." | "..") {
+                return Err(Error::other(format!(
+                    "a sheet names {name:?}, which can't be used"
+                )));
+            }
+            PathBuf::from(last)
+        }
+    };
+    let wanted = dir.join(&rel);
     let mut p = wanted.clone();
-    if fs.lstat(&p).map_or(true, |m| m.is_dir) {
+    if !fs.lstat(&p).is_ok_and(|m| !m.is_dir) {
         // Different letter case: a rip from Windows on a case-sensitive disk.
-        let found = match_name(fs, &dir_of(&p), &base_name(&p))
+        let found = match_name(fs, folder_of(&p), &name_of(&p))
             // A rip encoded afterwards: the sheet says Album.wav, the folder has Album.flac.
             .or_else(|| other_sound_ext(fs, &wanted));
         let Some(found) = found else {
-            return Err(Error::new(
-                ErrorKind::Missing,
-                format!(
-                    "the file {} this image needs isn't in its folder: {}",
-                    quote(&base_name(Path::new(&rel))),
-                    ErrorKind::Missing.sentence()
-                ),
-            ));
+            return Err(Error::missing(format!(
+                "the file {} this image needs isn't in its folder",
+                shown(&rel)
+            )));
         };
         fs.lstat(&found)?;
         p = found;
@@ -115,8 +97,7 @@ pub(crate) fn resolve_beside(fs: &dyn Fs, dir: &Path, name: &str) -> Result<Path
     // Any part of the way may be a link, not only the file's own name.
     if !stays_inside(fs, dir, &p) {
         return Err(Error::other(format!(
-            "a sheet names {}, a link to somewhere outside its folder",
-            quote(name)
+            "a sheet names {name:?}, a link to somewhere outside its folder"
         )));
     }
     Ok(p)
@@ -131,7 +112,7 @@ pub(crate) fn plain_file_beside(fs: &dyn Fs, dir: &Path, name: &str) -> Result<P
     if !meta.is_file {
         return Err(Error::other(format!(
             "the file {} this image needs isn't an ordinary file",
-            quote(&base_name(&p))
+            shown(&p)
         )));
     }
     Ok(p)
@@ -140,28 +121,18 @@ pub(crate) fn plain_file_beside(fs: &dyn Fs, dir: &Path, name: &str) -> Result<P
 /// Finds a file beside a missing one with the same name and another sound extension: rips are
 /// often encoded after the sheet is written, and the sheet keeps saying .wav.
 fn other_sound_ext(fs: &dyn Fs, p: &Path) -> Option<PathBuf> {
-    let ext = ext_of(p).to_lowercase();
-    if ext != ".wav"
-        && ext != ".flac"
-        && ext != ".aif"
-        && ext != ".aiff"
-        && !foreign_audio_ext(&ext)
-    {
+    let ext = ext_lower(p);
+    if !matches!(ext.as_str(), "wav" | "flac" | "aif" | "aiff") && !foreign_audio_ext(&ext) {
         return None;
     }
-    let name = base_name(p);
-    let base = &name[..name.len() - ext_of(p).len()];
-    let dir = dir_of(p);
-    for e in [
-        ".flac", ".wav", ".aiff", ".aif", ".ape", ".wv", ".m4a", ".alac", ".tta", ".tak",
-    ] {
-        if e != ext
-            && let Some(m) = match_name(fs, &dir, &format!("{base}{e}"))
-        {
-            return Some(m);
-        }
-    }
-    None
+    let stem = stem_of(p);
+    let dir = folder_of(p);
+    [
+        "flac", "wav", "aiff", "aif", "ape", "wv", "m4a", "alac", "tta", "tak",
+    ]
+    .into_iter()
+    .filter(|e| *e != ext)
+    .find_map(|e| match_name(fs, dir, &format!("{stem}.{e}")))
 }
 
 /// Whether `p`, with every link on the way followed, is still in or under `dir`.
@@ -172,8 +143,8 @@ fn stays_inside(fs: &dyn Fs, dir: &Path, p: &Path) -> bool {
     target.starts_with(&root)
 }
 
-/// Go's `strings.EqualFold`, near enough: the same letters, in any case.
-pub(crate) fn eq_fold(a: &str, b: &str) -> bool {
+/// Whether two names are the same letters in any case, for every script and not only ASCII.
+pub(crate) fn eq_ignore_case(a: &str, b: &str) -> bool {
     a.chars()
         .flat_map(char::to_lowercase)
         .eq(b.chars().flat_map(char::to_lowercase))
@@ -188,33 +159,33 @@ fn match_name(fs: &dyn Fs, dir: &Path, base: &str) -> Option<PathBuf> {
     }
     entries
         .into_iter()
-        .find(|e| !e.is_dir && eq_fold(&e.name, base))
+        .find(|e| !e.is_dir && eq_ignore_case(&e.name, base))
         .map(|e| dir.join(e.name))
 }
 
-/// A sound file only [`Fs::foreign_audio`] can read.
+/// Whether an extension (lower case, no dot) is a sound file only [`Fs::foreign_audio`] can read.
 pub(crate) fn foreign_audio_ext(ext: &str) -> bool {
     matches!(
         ext,
-        ".mp3"
-            | ".ogg"
-            | ".oga"
-            | ".opus"
-            | ".m4a"
-            | ".m4b"
-            | ".aac"
-            | ".ape"
-            | ".wv"
-            | ".wma"
-            | ".tta"
-            | ".mpc"
-            | ".dsf"
-            | ".dff"
-            | ".tak"
-            | ".mka"
-            | ".ac3"
-            | ".dts"
-            | ".alac"
+        "mp3"
+            | "ogg"
+            | "oga"
+            | "opus"
+            | "m4a"
+            | "m4b"
+            | "aac"
+            | "ape"
+            | "wv"
+            | "wma"
+            | "tta"
+            | "mpc"
+            | "dsf"
+            | "dff"
+            | "tak"
+            | "mka"
+            | "ac3"
+            | "dts"
+            | "alac"
     )
 }
 
@@ -288,12 +259,9 @@ pub(crate) fn wav_data(r: &dyn ReadAt, size: i64) -> Result<(i64, i64)> {
                 }
                 let (ch, rate, bits) = (le16(&b, 2), le32(&b, 4), le16(&b, 14));
                 if format != 1 || ch != 2 || i64::from(rate) != SAMPLE_RATE || bits != 16 {
-                    return Err(Error::wrap(
-                        ErrorKind::Unsupported,
-                        format!(
-                            "its WAV file isn't CD audio ({ch} channels, {rate} Hz, {bits} bits)"
-                        ),
-                    ));
+                    return Err(Error::unsupported(format!(
+                        "its WAV file isn't CD audio ({ch} channels, {rate} Hz, {bits} bits)"
+                    )));
                 }
                 fmt_ok = true;
             }
@@ -335,8 +303,7 @@ pub(crate) fn aiff_data(r: &dyn ReadAt, size: i64, aifc: bool) -> Result<(i64, i
                 }
                 // The rate is an 80-bit float: 44100 is exactly these bytes.
                 if be16(&c, 0) != 2 || be16(&c, 6) != 16 || c[8..12] != [0x40, 0x0e, 0xac, 0x44] {
-                    return Err(Error::wrap(
-                        ErrorKind::Unsupported,
+                    return Err(Error::unsupported(
                         "its audio isn't CD audio (16-bit stereo at 44.1 kHz)",
                     ));
                 }
@@ -348,10 +315,7 @@ pub(crate) fn aiff_data(r: &dyn ReadAt, size: i64, aifc: bool) -> Result<(i64, i
                         b"NONE" | b"twos" => {}
                         b"sowt" => big_endian = false,
                         _ => {
-                            return Err(Error::wrap(
-                                ErrorKind::Unsupported,
-                                "its AIFF audio is compressed",
-                            ));
+                            return Err(Error::unsupported("its AIFF audio is compressed"));
                         }
                     }
                 }
@@ -390,7 +354,7 @@ impl Disc {
         big_endian: bool,
         declared: bool,
     ) -> Result<AudioFile> {
-        let name = quote(&base_name(path));
+        let name = shown(path);
         let (src, size) = self
             .file(path)
             .map_err(|e| e.context(format!("can't open {name}")))?;
@@ -409,10 +373,9 @@ impl Disc {
             }
             #[cfg(not(feature = "audio"))]
             if magic == b"fLaC" {
-                return Err(Error::wrap(
-                    ErrorKind::Unsupported,
-                    format!("{name} is FLAC, which only a program that plays CDs reads"),
-                ));
+                return Err(Error::unsupported(format!(
+                    "{name} is FLAC, which only a program that plays CDs reads"
+                )));
             }
             #[cfg(feature = "audio")]
             if magic == b"fLaC" {
@@ -438,28 +401,20 @@ impl Disc {
                 });
             }
         }
-        let ext = ext_of(path).to_lowercase();
-        if foreign_audio_ext(&ext) {
-            let kind = &ext[1..];
+        let kind = ext_lower(path);
+        if foreign_audio_ext(&kind) {
             if !self.fs.has_foreign_audio() {
-                return Err(Error::wrap(
-                    ErrorKind::Unsupported,
-                    format!("its audio is in a {kind} file"),
-                ));
+                return Err(Error::unsupported(format!("its audio is in a {kind} file")));
             }
             // The engine reads WAV, AIFF and FLAC itself. Its host turns anything else into FLAC,
             // and it's read as that. Never a chain: the answer must be FLAC.
             let flac = self.fs.foreign_audio(path).map_err(|e| {
-                Error::wrap(
-                    ErrorKind::Unsupported,
-                    format!("its audio is in a {kind} file that can't be read: {e}"),
-                )
+                Error::unsupported(format!(
+                    "its audio is in a {kind} file that can't be read: {e}"
+                ))
             })?;
-            if !ext_of(&flac).eq_ignore_ascii_case(".flac") {
-                return Err(Error::wrap(
-                    ErrorKind::Unsupported,
-                    format!("its audio is in a {kind} file"),
-                ));
+            if ext_lower(&flac) != "flac" {
+                return Err(Error::unsupported(format!("its audio is in a {kind} file")));
             }
             return self.open_audio_file(&flac, big_endian, declared);
         }

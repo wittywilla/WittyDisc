@@ -27,13 +27,10 @@ pub struct Toc {
     pub offsets: Vec<i64>,
 }
 
-/// Go's `%0*X`: upper-case hex, zero-padded to `width` with any sign counted in it.
+/// Upper-case hex, zero-padded to `width`. The id's fields are sector counts and track numbers, so
+/// a negative value from a damaged table is written as 0.
 fn hex(v: i64, width: usize) -> String {
-    if v < 0 {
-        format!("-{:0w$X}", v.unsigned_abs(), w = width.saturating_sub(1))
-    } else {
-        format!("{v:0width$X}")
-    }
+    format!("{:0width$X}", v.max(0))
 }
 
 impl Toc {

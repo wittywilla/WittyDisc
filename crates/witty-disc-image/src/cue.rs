@@ -11,9 +11,9 @@ use crate::{
     Disc, Error, ErrorKind, Extent, FRAMES_PER_SECOND, Index, MAX_DISC_SECTORS, MAX_INDEXES,
     MAX_SHEET, MAX_TRACKS, Result, SECTOR_BYTES, Text, Track,
     cdtext::{printable, sheet_text},
-    disc::{base_name, dir_of, first_existing, quote, with_ext},
+    disc::{first_existing, folder_of, shown},
     fs::Fs,
-    source::{AudioFile, eq_fold, resolve_beside},
+    source::{AudioFile, resolve_beside},
 };
 use std::path::{Path, PathBuf};
 
@@ -83,16 +83,15 @@ fn sector_stride(mode: &str) -> (i64, bool) {
     }
 }
 
-/// Go's `strconv.Atoi`: an optional sign and decimal digits.
-pub(crate) fn atoi(s: &str) -> Option<i64> {
-    s.parse().ok()
-}
-
 /// MM:SS:FF to sectors.
 pub(crate) fn parse_msf(s: &str) -> Option<i64> {
     let parts: Vec<&str> = s.split(':').collect();
     let [m, sec, f] = parts[..] else { return None };
-    let (m, sec, f) = (atoi(m)?, atoi(sec)?, atoi(f)?);
+    let (m, sec, f) = (
+        m.parse::<i64>().ok()?,
+        sec.parse::<i64>().ok()?,
+        f.parse::<i64>().ok()?,
+    );
     if !(0..=999).contains(&m) || !(0..=99).contains(&sec) || !(0..FRAMES_PER_SECOND).contains(&f) {
         return None;
     }
@@ -126,21 +125,17 @@ pub(crate) fn sheet_fields(line: &str) -> Vec<String> {
 
 /// A sheet's bytes, refused when it isn't a file or is far too large.
 pub(crate) fn read_sheet(fs: &dyn Fs, path: &Path) -> Result<Vec<u8>> {
-    let name = quote(&base_name(path));
+    let name = shown(path);
     let meta = fs
         .stat(path)
         .map_err(|e| Error::from(e).context(format!("can't read {name}")))?;
     if !meta.is_file {
-        return Err(Error::wrap(
-            ErrorKind::NotCd,
-            format!("{name} isn't a file"),
-        ));
+        return Err(Error::not_cd(format!("{name} isn't a file")));
     }
     if meta.len > MAX_SHEET as u64 {
-        return Err(Error::wrap(
-            ErrorKind::NotCd,
-            format!("{name} is far too large to be a sheet"),
-        ));
+        return Err(Error::not_cd(format!(
+            "{name} is far too large to be a sheet"
+        )));
     }
     let src = fs.open(path)?;
     let mut b = vec![0u8; meta.len as usize];
@@ -160,17 +155,18 @@ pub(crate) fn capitalize(s: &str) -> String {
 
 /// The audio beside a sheet when the name inside it is stale: the file named like the sheet.
 pub(crate) fn same_name_audio(fs: &dyn Fs, sheet: &Path) -> Option<PathBuf> {
-    let with = |exts: &[&str]| exts.iter().map(|e| with_ext(sheet, e)).collect::<Vec<_>>();
-    let own = with(&[
-        ".bin", ".wav", ".img", ".flac", ".BIN", ".WAV", ".IMG", ".FLAC",
-    ]);
+    let with = |exts: &[&str]| {
+        exts.iter()
+            .map(|e| sheet.with_extension(e))
+            .collect::<Vec<_>>()
+    };
+    let own = with(&["bin", "wav", "img", "flac", "BIN", "WAV", "IMG", "FLAC"]);
     if let Some(p) = first_existing(fs, &own) {
         return Some(p);
     }
     if fs.has_foreign_audio() {
         let foreign = with(&[
-            ".ape", ".wv", ".m4a", ".tta", ".mp3", ".ogg", ".wma", ".opus", ".APE", ".WV", ".M4A",
-            ".MP3",
+            "ape", "wv", "m4a", "tta", "mp3", "ogg", "wma", "opus", "APE", "WV", "M4A", "MP3",
         ]);
         return first_existing(fs, &foreign);
     }
@@ -252,7 +248,7 @@ impl Disc {
     pub(crate) fn read_cue(&mut self, path: &Path) -> Result<()> {
         let raw = read_sheet(self.fs.as_ref(), path)?;
         self.format = "cue".into();
-        let dir = dir_of(path);
+        let dir = folder_of(path);
         let mut files: Vec<CueFile> = Vec::new();
         let mut tracks: Vec<CueTrack> = Vec::new();
         let mut cur: Option<usize> = None;
@@ -283,7 +279,7 @@ impl Disc {
                     });
                 }
                 "TRACK" => {
-                    let n = atoi(&arg(1));
+                    let n = arg(1).parse::<i64>().ok();
                     match n {
                         Some(n) if tracks.len() < MAX_TRACKS as usize + 1 => {
                             tracks.push(CueTrack {
@@ -302,7 +298,8 @@ impl Disc {
                     if files.is_empty() || tracks[c].indexes.len() >= MAX_INDEXES {
                         continue;
                     }
-                    let (Some(n), Some(msf)) = (atoi(&arg(1)), parse_msf(&arg(2))) else {
+                    let (Some(n), Some(msf)) = (arg(1).parse::<i64>().ok(), parse_msf(&arg(2)))
+                    else {
                         continue;
                     };
                     if !(0..=99).contains(&n) {
@@ -316,7 +313,7 @@ impl Disc {
                 }
                 "PREGAP" | "POSTGAP" => {
                     if let (Some(v), Some(c)) = (parse_msf(&arg(1)), cur) {
-                        if eq_fold(&f[0], "PREGAP") {
+                        if f[0].eq_ignore_ascii_case("PREGAP") {
                             tracks[c].pregap = v;
                         } else {
                             tracks[c].postgap = v;
@@ -351,9 +348,10 @@ impl Disc {
                 "REM" => match arg(1).to_uppercase().as_str() {
                     "GENRE" => self.genre = arg(2),
                     "DATE" => self.date = arg(2),
-                    "DISCNUMBER" => self.disc_number = atoi(&arg(2)).unwrap_or(0),
+                    "DISCNUMBER" => self.disc_number = arg(2).parse().unwrap_or(0),
                     "SESSION" => {
-                        if let Some(n) = atoi(&arg(2)).filter(|n| (1..=99).contains(n)) {
+                        if let Some(n) = arg(2).parse::<i64>().ok().filter(|n| (1..=99).contains(n))
+                        {
                             session = n;
                             self.sessions = self.sessions.max(n);
                         }
@@ -366,10 +364,7 @@ impl Disc {
             }
         }
         if tracks.is_empty() || files.is_empty() {
-            return Err(Error::wrap(
-                ErrorKind::NotCd,
-                "this cue sheet lists no tracks",
-            ));
+            return Err(Error::not_cd("this cue sheet lists no tracks"));
         }
 
         // What each file holds and how it is laid out.
@@ -377,7 +372,7 @@ impl Disc {
         let single = files.len() == 1;
         #[allow(clippy::needless_range_loop)] // files[i] and tracks are both read by index
         for i in 0..files.len() {
-            let p = match resolve_beside(self.fs.as_ref(), &dir, &files[i].name) {
+            let p = match resolve_beside(self.fs.as_ref(), dir, &files[i].name) {
                 Ok(p) => p,
                 Err(err) => {
                     // A renamed rip: the sheet's only file under another name.
@@ -398,7 +393,7 @@ impl Disc {
             };
             let af = match self.open_audio_file(&p, files[i].big_endian, files[i].declared) {
                 Ok(af) => af,
-                Err(err) if err.is(ErrorKind::Unsupported) => return Err(err),
+                Err(err) if err.kind() == ErrorKind::Unsupported => return Err(err),
                 Err(err) => {
                     self.warn("missing-file", capitalize(&err.to_string()));
                     first_err.get_or_insert(err);
@@ -415,20 +410,19 @@ impl Disc {
             cf.base = base;
             base += cf.sectors;
             if cf.sectors > MAX_DISC_SECTORS || base > MAX_DISC_SECTORS {
-                return Err(Error::wrap(
-                    ErrorKind::NotCd,
+                return Err(Error::not_cd(
                     "this cue sheet describes a disc longer than any disc can be",
                 ));
             }
         }
         self.build_cue_tracks(&tracks, &files);
         if !cdtext.is_empty() {
-            if let Ok(p) = resolve_beside(self.fs.as_ref(), &dir, &cdtext)
+            if let Ok(p) = resolve_beside(self.fs.as_ref(), dir, &cdtext)
                 && let Ok(b) = read_sheet(self.fs.as_ref(), &p)
             {
                 self.parse_cd_text(&b);
             }
-        } else if let Some(p) = first_existing(self.fs.as_ref(), &[with_ext(path, ".cdt")])
+        } else if let Some(p) = first_existing(self.fs.as_ref(), &[path.with_extension("cdt")])
             && let Ok(b) = read_sheet(self.fs.as_ref(), &p)
         {
             self.parse_cd_text(&b);

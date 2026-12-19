@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! fuzz_test.go. Sheets and CD-TEXT are whatever is in someone's folder, so no input may crash
-//! them. Each test runs Go's seeds and then deterministic mutations of them.
+//! Sheets and CD-TEXT are whatever is in someone's folder, so no input may crash them. Each test
+//! runs a set of seeds and then deterministic mutations of them.
 
 use super::util::*;
 use crate::{SECTOR_BYTES, Track, sheet_files};

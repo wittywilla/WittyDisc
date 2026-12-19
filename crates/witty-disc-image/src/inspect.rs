@@ -8,9 +8,9 @@
 //! stays cheap because this reads at most a few megabytes of a disc.
 
 use crate::{
-    Disc, Error, ErrorKind, Extent, FRAMES_PER_SECOND, MAX_DISC_SECTORS, MAX_SECTORS, Result,
-    SECTOR_BYTES, Track,
-    disc::{base_name, ext_of_str, quote},
+    Disc, Error, Extent, FRAMES_PER_SECOND, MAX_DISC_SECTORS, MAX_SECTORS, Result, SECTOR_BYTES,
+    Track,
+    disc::{shown, stem_of},
     fs::ReadAt,
     source::read_full,
 };
@@ -175,13 +175,12 @@ impl Disc {
     pub(crate) fn read_bare(&mut self, path: &Path) -> Result<()> {
         let (src, size) = self
             .file(path)
-            .map_err(|e| e.context(format!("can't read {}", quote(&base_name(path)))))?;
-        let name = base_name(path);
-        let title = name[..name.len() - ext_of_str(&name).len()].to_string();
+            .map_err(|e| e.context(format!("can't read {}", shown(path))))?;
+        let title = stem_of(path);
         if let Some((mode, stride)) = bare_data_layout(src.as_ref(), size) {
             let sectors = size / stride;
             if sectors == 0 || sectors > MAX_DISC_SECTORS {
-                return Err(Error::bare(ErrorKind::NotCd));
+                return Err(Error::not_cd(""));
             }
             self.format = if stride == 2048 { "iso" } else { "raw" }.into();
             self.add_extent(Extent {
@@ -209,10 +208,10 @@ impl Disc {
             || size % SECTOR_BYTES != 0
             || size > MAX_SECTORS * SECTOR_BYTES
         {
-            return Err(Error::bare(ErrorKind::NotCd));
+            return Err(Error::not_cd(""));
         }
         if looks_like_data(src.as_ref(), size) {
-            return Err(Error::bare(ErrorKind::NotCd));
+            return Err(Error::not_cd(""));
         }
         let sectors = size / SECTOR_BYTES;
         // Bare files have no words to go by, so it has to sound like audio. A sheetless data file
@@ -234,7 +233,7 @@ impl Disc {
             }
         }
         if seen == 0 || smooth * 2 < seen {
-            return Err(Error::bare(ErrorKind::NotCd));
+            return Err(Error::not_cd(""));
         }
         self.add_extent(Extent {
             lba: 0,

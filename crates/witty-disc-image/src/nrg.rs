@@ -21,7 +21,8 @@ use crate::{
     Disc, Extent, FRAMES_PER_SECOND, Index, LEAD_IN, MAX_DISC_SECTORS, MAX_INDEXES, MAX_SECTORS,
     MAX_SHEET, MAX_TRACKS, Result, SECTOR_BYTES, Track,
     cdtext::printable,
-    error::{Error, ErrorKind},
+    disc::shown,
+    error::Error,
     fs::{ReadAt, Src, read_exact_at},
 };
 use std::path::Path;
@@ -89,26 +90,6 @@ fn be64(b: &[u8]) -> u64 {
     u64::from_be_bytes(a)
 }
 
-/// Bytes as text, each byte that isn't UTF-8 standing for U+FFFD on its own, as Go reads them.
-fn lossy(b: &[u8]) -> String {
-    let mut out = String::with_capacity(b.len());
-    let mut rest = b;
-    loop {
-        match std::str::from_utf8(rest) {
-            Ok(s) => {
-                out.push_str(s);
-                return out;
-            }
-            Err(e) => {
-                let (good, bad) = rest.split_at(e.valid_up_to());
-                out.push_str(std::str::from_utf8(good).unwrap_or(""));
-                out.push('\u{fffd}');
-                rest = &bad[1..];
-            }
-        }
-    }
-}
-
 /// Finds the chain of chunks: where it starts, and the limit, where the footer itself starts,
 /// which is as far as the chain or any sectors can reach.
 pub(crate) fn nrg_footer(r: &dyn ReadAt, size: i64) -> Result<(i64, i64)> {
@@ -125,14 +106,12 @@ pub(crate) fn nrg_footer(r: &dyn ReadAt, size: i64) -> Result<(i64, i64)> {
     } else if &tail[4..8] == b"NERO" {
         (u64::from(be32(&tail[8..])), size - 8)
     } else {
-        return Err(Error::wrap(
-            ErrorKind::NotCd,
+        return Err(Error::not_cd(
             "this Nero image has no footer, so it is damaged or cut short",
         ));
     };
     if at > limit as u64 || at as i64 + 8 > limit {
-        return Err(Error::wrap(
-            ErrorKind::NotCd,
+        return Err(Error::not_cd(
             "this Nero image's footer points outside the file",
         ));
     }
@@ -447,7 +426,7 @@ impl Disc {
             return;
         }
         if self.catalog.is_empty() {
-            self.catalog = printable(&lossy(&b[4..17]));
+            self.catalog = printable(&String::from_utf8_lossy(&b[4..17]));
         }
         let (mut first, last) = (i64::from(b[20]), i64::from(b[21]));
         if first == 0 {
@@ -474,7 +453,7 @@ impl Disc {
             let f = NrgFile {
                 stride: i64::from(be16(&e[12..])),
                 mode,
-                isrc: printable(&lossy(&e[..12])),
+                isrc: printable(&String::from_utf8_lossy(&e[..12])),
                 lba: -1,
                 ..NrgFile::default()
             };
@@ -561,13 +540,9 @@ impl Disc {
     /// Reads a Nero image.
     pub(crate) fn read_nrg(&mut self, path: &Path) -> Result<()> {
         self.format = "nrg".into();
-        let (r, size) = self.file(path).map_err(|e| {
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            e.context(format!("can't read {name:?}"))
-        })?;
+        let (r, size) = self
+            .file(path)
+            .map_err(|e| e.context(format!("can't read {}", shown(path))))?;
         let (start, limit) = nrg_footer(&*r, size)?;
         let chunks = self.read_nrg_chunks(&*r, start, limit);
 
@@ -616,10 +591,7 @@ impl Disc {
 
         self.lay_nrg_tracks(&r, &cues, &files, &leadouts);
         if self.tracks.is_empty() {
-            return Err(Error::wrap(
-                ErrorKind::NotCd,
-                "this Nero image has no usable track table",
-            ));
+            return Err(Error::not_cd("this Nero image has no usable track table"));
         }
         self.nrg_sessions(&sinf);
         if let Some(t) = cdtext {
@@ -757,6 +729,7 @@ impl Disc {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ErrorKind;
 
     fn image(footer: &[u8], len: usize) -> Vec<u8> {
         let mut b = vec![0u8; len];
@@ -799,7 +772,7 @@ mod tests {
             vec![0; 12],
         ] {
             let e = nrg_footer(&img, img.len() as i64).unwrap_err();
-            assert!(e.is(ErrorKind::NotCd), "{e}");
+            assert!(e.kind() == ErrorKind::NotCd, "{e}");
         }
     }
 
@@ -875,11 +848,5 @@ mod tests {
             800,
             "another table's track is not the next"
         );
-    }
-
-    #[test]
-    fn invalid_bytes_each_become_a_replacement_character() {
-        assert_eq!(lossy(b"ab"), "ab");
-        assert_eq!(lossy(&[b'a', 0xff, 0xfe, b'b']), "a\u{fffd}\u{fffd}b");
     }
 }

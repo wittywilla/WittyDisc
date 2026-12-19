@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Errors: each reads as a sentence, and its kind says what a caller may act on.
+//! Errors: each reads as a sentence, and its variant says what a caller may act on.
 
 use std::{fmt, io};
 
-/// What kind of failure an [`Error`] is.
+/// What kind of failure an [`Error`] is, for a caller that acts on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorKind {
     /// Not a disc image that can be read at all.
@@ -23,18 +23,6 @@ pub enum ErrorKind {
 }
 
 impl ErrorKind {
-    /// The sentence a wrapped error starts with, as the old `ErrNotCD` and its kin read.
-    pub fn sentence(self) -> &'static str {
-        match self {
-            Self::NotCd => "this isn't a disc image that can be read",
-            Self::NoAudio => "this disc image holds only data, so there is nothing to play",
-            Self::Unsupported => "this disc image is stored in a form that can't be read",
-            Self::Denied => "permission denied",
-            Self::Missing => "file does not exist",
-            Self::Other => "this disc image can't be read",
-        }
-    }
-
     /// The code a host or a route acts on: `not-cd`, `no-audio`, `unsupported`, `denied`,
     /// `missing`, or the empty string.
     pub fn code(self) -> &'static str {
@@ -49,78 +37,127 @@ impl ErrorKind {
     }
 }
 
-/// An error from the engine.
+/// An error from the engine. The variants that take a string say more about the failure, and
+/// read as their own sentence, a colon, and that detail.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Error {
-    kind: ErrorKind,
-    message: String,
+pub enum Error {
+    /// Not a disc image that can be read at all.
+    NotCd(String),
+    /// A disc image with only data tracks, opened for its audio.
+    NoAudio,
+    /// A CD image in a form this version can't read.
+    Unsupported(String),
+    /// A file the image needs may not be read.
+    Denied(String),
+    /// A file the image needs isn't there.
+    Missing(String),
+    /// Anything else: the whole message.
+    Other(String),
+    /// Another error with words in front of it. Its [`kind`](Error::kind) is the cause's, and
+    /// it reads as the words, a colon, and the cause.
+    Context {
+        /// What was being done.
+        context: String,
+        /// What went wrong.
+        source: Box<Error>,
+    },
 }
 
 impl Error {
-    /// An error of a kind, with the whole sentence it reads as.
-    pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
-        Self {
-            kind,
-            message: message.into(),
-        }
+    /// Not a disc image that can be read, with the reason (or an empty string).
+    pub fn not_cd(detail: impl Into<String>) -> Self {
+        Self::NotCd(detail.into())
     }
 
-    /// The kind's own sentence, alone: `ErrNotCD` in the Go engine.
-    pub fn bare(kind: ErrorKind) -> Self {
-        Self::new(kind, kind.sentence())
+    /// A form of CD image that can't be read, with the reason.
+    pub fn unsupported(detail: impl Into<String>) -> Self {
+        Self::Unsupported(detail.into())
     }
 
-    /// The kind's sentence, a colon, and more: Go's `fmt.Errorf("%w: ...", ErrNotCD)`.
-    pub fn wrap(kind: ErrorKind, detail: impl fmt::Display) -> Self {
-        Self::new(kind, format!("{}: {detail}", kind.sentence()))
+    /// A file the image needs isn't there, with which one.
+    pub fn missing(detail: impl Into<String>) -> Self {
+        Self::Missing(detail.into())
     }
 
     /// Anything else, with its sentence.
     pub fn other(message: impl Into<String>) -> Self {
-        Self::new(ErrorKind::Other, message)
+        Self::Other(message.into())
     }
 
-    /// The same error with words in front, keeping its kind: Go's `fmt.Errorf("...: %w", err)`.
-    pub fn context(self, before: impl fmt::Display) -> Self {
-        Self {
-            kind: self.kind,
-            message: format!("{before}: {}", self.message),
+    /// The same error with words in front, keeping its kind.
+    #[must_use]
+    pub fn context(self, context: impl fmt::Display) -> Self {
+        Self::Context {
+            context: context.to_string(),
+            source: Box::new(self),
         }
     }
 
-    /// Its kind.
+    /// Its kind: for a [`Context`](Error::Context), the cause's.
     pub fn kind(&self) -> ErrorKind {
-        self.kind
+        match self {
+            Self::NotCd(_) => ErrorKind::NotCd,
+            Self::NoAudio => ErrorKind::NoAudio,
+            Self::Unsupported(_) => ErrorKind::Unsupported,
+            Self::Denied(_) => ErrorKind::Denied,
+            Self::Missing(_) => ErrorKind::Missing,
+            Self::Other(_) => ErrorKind::Other,
+            Self::Context { source, .. } => source.kind(),
+        }
     }
+}
 
-    /// Whether it is of this kind: Go's `errors.Is`.
-    pub fn is(&self, kind: ErrorKind) -> bool {
-        self.kind == kind
+/// A sentence, then its detail after a colon if there is one.
+fn sentence(f: &mut fmt::Formatter<'_>, sentence: &str, detail: &str) -> fmt::Result {
+    if detail.is_empty() {
+        f.write_str(sentence)
+    } else {
+        write!(f, "{sentence}: {detail}")
     }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message)
+        match self {
+            Self::NotCd(d) => sentence(f, "this isn't a disc image that can be read", d),
+            Self::NoAudio => {
+                f.write_str("this disc image holds only data, so there is nothing to play")
+            }
+            Self::Unsupported(d) => sentence(
+                f,
+                "this disc image is stored in a form that can't be read",
+                d,
+            ),
+            Self::Denied(d) => sentence(f, "permission denied", d),
+            Self::Missing(d) => sentence(f, "file does not exist", d),
+            Self::Other(m) => f.write_str(m),
+            Self::Context { context, source } => write!(f, "{context}: {source}"),
+        }
     }
 }
 
-impl std::error::Error for Error {}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Context { source, .. } => Some(source.as_ref()),
+            _ => None,
+        }
+    }
+}
 
 impl From<io::Error> for Error {
     fn from(e: io::Error) -> Self {
-        let kind = match e.kind() {
-            io::ErrorKind::NotFound => ErrorKind::Missing,
-            io::ErrorKind::PermissionDenied => ErrorKind::Denied,
-            _ => ErrorKind::Other,
-        };
-        Self::new(kind, e.to_string())
+        match e.kind() {
+            io::ErrorKind::NotFound => Self::Missing(e.to_string()),
+            io::ErrorKind::PermissionDenied => Self::Denied(e.to_string()),
+            _ => Self::Other(e.to_string()),
+        }
     }
 }
 
 impl From<Error> for io::Error {
     fn from(e: Error) -> Self {
-        let kind = match e.kind {
+        let kind = match e.kind() {
             ErrorKind::Missing => io::ErrorKind::NotFound,
             ErrorKind::Denied => io::ErrorKind::PermissionDenied,
             ErrorKind::Unsupported => io::ErrorKind::Unsupported,

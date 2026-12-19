@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The Go tests, ported with the same inputs. Each file is the Go file of the same name. They lean
+//! The tests, one file for each area. They lean
 //! on streams, FLAC and CD-TEXT, so they need the `audio` feature; `images` (the image readers and
 //! user data) and `no_network` run with or without it.
 #![allow(clippy::all)]

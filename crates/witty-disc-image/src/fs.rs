@@ -14,7 +14,7 @@ use std::{
     sync::Arc,
 };
 
-/// Bytes that can be read at any offset, by any number of readers at once (Go's `io.ReaderAt`).
+/// Bytes that can be read at any offset, by any number of readers at once.
 pub trait ReadAt: Send + Sync {
     /// Reads into `buf` from `off`. It fills `buf` unless the data ends first, so a count short of
     /// `buf.len()` means the end was reached (0 at or past it). An error is a real failure.
@@ -96,9 +96,9 @@ pub trait Fs: Send + Sync {
     fn open(&self, path: &Path) -> io::Result<Src>;
     /// The names in a folder.
     fn read_dir(&self, path: &Path) -> io::Result<Vec<Entry>>;
-    /// The path with every link on the way resolved (Go's `filepath.EvalSymlinks`).
+    /// The path with every link on the way resolved (canonicalised).
     fn real_path(&self, path: &Path) -> io::Result<PathBuf>;
-    /// Whether [`foreign_audio`](Fs::foreign_audio) can make anything (Go's `ForeignAudio != nil`).
+    /// Whether [`foreign_audio`](Fs::foreign_audio) can make anything (a host-supplied converter).
     fn has_foreign_audio(&self) -> bool {
         false
     }

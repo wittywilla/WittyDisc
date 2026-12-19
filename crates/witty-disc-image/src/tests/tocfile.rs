@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! `tocfile_test.go`, and the helpers it shares with the CCD, NRG and fuzz tests.
+//! cdrdao TOC files, and the helpers they share with the CCD, NRG and fuzz tests.
 //!
-//! The `fmt_` helpers are local copies of `wittycd_test.go`'s `tone`, `write`, `wavFile`,
-//! `hasWarning` and `makePacks`, behaving exactly as those do.
+//! The `fmt_` helpers write tones, files and WAV files, find warnings and build CD-TEXT packs.
 
 use crate::{
     Disc, Index, MAX_TRACKS, SECTOR_BYTES, SECTOR_SAMPLES, Stream, cdtext::crc_ccitt,
@@ -424,11 +423,11 @@ TRACK
     ];
     for (name, sheet) in nothing {
         let e = fmt_open(&fmt_write(dir.path(), name, sheet)).unwrap_err();
-        assert!(e.is(ErrorKind::NotCd), "{name}: err = {e}");
+        assert!(e.kind() == ErrorKind::NotCd, "{name}: err = {e}");
     }
     let e = fmt_open(&fmt_write(dir.path(), "none.toc", b"TRACK AUDIO\n")).unwrap_err();
     assert!(
-        e.is(ErrorKind::NotCd),
+        e.kind() == ErrorKind::NotCd,
         "a track with nothing in it: err = {e}"
     );
     assert!(
@@ -448,7 +447,7 @@ TRACK
         b"TRACK MODE1\nDATAFILE \"x.bin\"\n",
     ))
     .unwrap_err();
-    assert!(e.is(ErrorKind::NoAudio), "err = {e}");
+    assert!(e.kind() == ErrorKind::NoAudio, "err = {e}");
 
     // Too many tracks and too many pieces are cut off, not obeyed.
     let many = b"TRACK AUDIO\nSILENCE 00:00:01\n".repeat(300);

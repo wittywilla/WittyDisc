@@ -15,7 +15,7 @@
 
 use super::enc::FLAC_BLOCK;
 use crate::{
-    Error, ErrorKind, MAX_SECTORS, Result, SAMPLE_BYTES, SAMPLE_RATE, SECTOR_SAMPLES,
+    Error, MAX_SECTORS, Result, SAMPLE_BYTES, SAMPLE_RATE, SECTOR_SAMPLES,
     bits::{FlacBits, crc8, crc16},
     fs::{ReadAt, Src},
 };
@@ -577,17 +577,13 @@ impl Core {
                 let channels = (v >> 41 & 7) + 1;
                 let depth = (v >> 36 & 31) + 1;
                 if rate != SAMPLE_RATE as u64 || channels != 2 || depth != 16 {
-                    return Err(Error::wrap(
-                        ErrorKind::Unsupported,
-                        format!(
-                            "its FLAC file isn't CD audio ({channels} channels, {rate} Hz, {depth} bits)"
-                        ),
-                    ));
+                    return Err(Error::unsupported(format!(
+                        "its FLAC file isn't CD audio ({channels} channels, {rate} Hz, {depth} bits)"
+                    )));
                 }
                 self.total = (v & ((1 << 36) - 1)) as i64;
                 if self.total > MAX_SAMPLES {
-                    return Err(Error::wrap(
-                        ErrorKind::NotCd,
+                    return Err(Error::not_cd(
                         "this FLAC file says it is longer than a CD can be",
                     ));
                 }
