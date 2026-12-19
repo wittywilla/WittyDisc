@@ -15,6 +15,8 @@ mod iso9660;
 mod udf;
 
 #[cfg(test)]
+mod long_name_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod udf_tests;
