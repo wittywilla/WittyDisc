@@ -220,11 +220,13 @@ fn an_unknown_request_and_a_helper_that_ends() {
     let helper = thread::spawn(move || {
         // Answers one request, then ends.
         let req = a.recv().unwrap().unwrap();
-        a.send(&answer(
-            &mut Fake::default(),
-            &Header::request(req.header.id, "spin"),
-        ))
-        .unwrap();
+        let id = req.header.id;
+        let f = answer(&mut Fake::default(), &Header::request(id, "spin"))
+            .unwrap_or_else(|e| Frame::new(Header::refusal(id, &e.code, e.detail)));
+        // A notification first, which the program keeps rather than takes for the answer.
+        a.send(&Frame::new(Header::answer(0).with("disc", "out")))
+            .unwrap();
+        a.send(&f).unwrap();
     });
     let mut c = Client::new(b);
     assert_eq!(c.list().unwrap_err().code(), Some(codes::UNSUPPORTED));
