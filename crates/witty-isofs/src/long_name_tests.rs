@@ -309,3 +309,87 @@ fn joliet_hostile_names_are_skipped() {
     assert!(d.find("fine.txt").is_some());
     assert!(d.find("a/b").is_none());
 }
+
+fn dot_at(lba: u32, su: &[u8]) -> Vec<u8> {
+    rec(&[0], lba, SECTOR as u32, true, su)
+}
+
+fn cl(lba: u32) -> Vec<u8> {
+    let mut e = vec![b'C', b'L', 12, 1];
+    e.extend_from_slice(&lba.to_le_bytes());
+    e.extend_from_slice(&lba.to_be_bytes());
+    e
+}
+
+#[test]
+fn rock_ridge_relocated_directories_appear_in_place() {
+    let mut su_link = nm(0, "moved dir");
+    su_link.extend(cl(26));
+    let mut su_moved = nm(0, "moved dir");
+    su_moved.extend([b'R', b'E', 4, 1]);
+    let sector = SECTOR as u32;
+    let root = [
+        dot(&sp()),
+        dotdot(),
+        rec(b"A", 22, sector, true, &[]),
+        rec(b"RR_MOVED", 23, sector, true, &nm(0, "rr_moved")),
+    ];
+    let mut img = image(&root, None);
+    put_all(&mut img, 22 * S, &[rec(b"B", 24, sector, true, &[])]);
+    put_all(
+        &mut img,
+        23 * S,
+        &[rec(b"MOVED", 26, sector, true, &su_moved)],
+    );
+    put_all(&mut img, 24 * S, &[rec(b"MOVED", 0, 0, false, &su_link)]);
+    put_all(
+        &mut img,
+        26 * S,
+        &[
+            dot_at(26, &[]),
+            dotdot(),
+            rec(b"F.TXT;1", 40, 3, false, &nm(0, "file.txt")),
+        ],
+    );
+    let d = open_bytes(&img).unwrap();
+    assert_eq!(d.find("A/B/moved dir/file.txt").unwrap().size, 3);
+    assert!(d.find("A/B/moved dir").is_some_and(|f| f.is_dir));
+    assert!(d.find("rr_moved").is_some_and(|f| f.is_dir));
+    assert!(
+        paths(&d).iter().all(|p| !p.starts_with("rr_moved/")),
+        "{:?}",
+        paths(&d)
+    );
+}
+
+#[test]
+fn rock_ridge_child_link_loop_ends() {
+    let sector = SECTOR as u32;
+    let root = [dot(&sp()), dotdot(), rec(b"A", 22, sector, true, &[])];
+    let mut img = image(&root, None);
+    put_all(
+        &mut img,
+        22 * S,
+        &[
+            dot_at(22, &[]),
+            dotdot(),
+            rec(b"UP", 0, 0, false, &cl(22)),
+            rec(b"TOP", 0, 0, false, &cl(20)),
+        ],
+    );
+    let d = open_bytes(&img).unwrap();
+    assert_eq!(d.files().len(), 3, "{:?}", paths(&d));
+}
+
+#[test]
+fn rock_ridge_child_link_past_the_image_is_skipped() {
+    let root = [
+        dot(&sp()),
+        dotdot(),
+        rec(b"GONE", 0, 0, false, &cl(0x7fff_ffff)),
+        rec(b"EMPTY", 0, 0, false, &cl(60)),
+        rec(b"OK.TXT;1", 30, 1, false, &[]),
+    ];
+    let d = open_bytes(&image(&root, None)).unwrap();
+    assert_eq!(paths(&d), vec!["OK.TXT".to_string()]);
+}

@@ -21,6 +21,17 @@ enum Tree {
     Joliet,
 }
 
+/// What Rock Ridge entries say about one record.
+#[derive(Default)]
+struct RockRidge {
+    /// The NM name, if there is a usable one.
+    name: Option<String>,
+    /// The directory was moved here (RE); it is listed at its CL place.
+    re: bool,
+    /// A zero-size record standing for the moved directory at this extent (CL).
+    cl: Option<u32>,
+}
+
 /// A name that may be shown: not empty, no "/" or NUL, not "." or "..".
 fn valid_name(n: &str) -> bool {
     !n.is_empty() && n != "." && n != ".." && !n.contains(['/', '\0'])
@@ -127,16 +138,19 @@ impl Disc {
         Ok(None)
     }
 
-    /// The Rock Ridge name in a system use area, following continuation areas.
-    /// Anything malformed ends the search and gives what was found so far.
-    fn rock_ridge_name(&mut self, su: &[u8]) -> Result<Option<String>> {
+    /// What Rock Ridge says about a record, read from its system use area and
+    /// the continuation areas it points to. Anything malformed ends the scan
+    /// and gives what was found so far.
+    fn rock_ridge_info(&mut self, su: &[u8]) -> Result<RockRidge> {
         let mut cur = su.to_vec();
         let mut name: Vec<u8> = Vec::new();
+        let mut info = RockRidge::default();
+        let mut name_done = false;
         let mut found = false;
         let mut hops = 0usize;
         loop {
             let mut next: Option<(i64, i64, i64)> = None;
-            let mut complete = false;
+            let mut stop = false;
             let mut pos = 0usize;
             while pos + 4 <= cur.len() {
                 let len = usize::from(cur[pos + 2]);
@@ -145,15 +159,17 @@ impl Disc {
                 }
                 let e = &cur[pos..pos + len];
                 match &e[..2] {
-                    b"NM" if len >= 5 => {
+                    b"NM" if len >= 5 && !name_done => {
                         let flags = e[4];
                         // 2 and 4 name "." and ".."; they are not file names.
                         if flags & 6 == 0 && name.len() < MAX_NAME {
                             name.extend_from_slice(&e[5..]);
                             found = true;
-                            complete = flags & 1 == 0;
+                            name_done = flags & 1 == 0;
                         }
                     }
+                    b"RE" => info.re = true,
+                    b"CL" if len >= 12 => info.cl = Some(le32(e, 4)),
                     b"CE" if len >= 28 => {
                         next = Some((
                             i64::from(le32(e, 4)),
@@ -162,18 +178,15 @@ impl Disc {
                         ));
                     }
                     b"ST" => {
-                        complete = true;
+                        stop = true;
                         break;
                     }
                     _ => {}
                 }
-                if complete {
-                    break;
-                }
                 pos += len;
             }
             let Some((block, off, len)) = next else { break };
-            if complete || off >= SECTOR || len <= 0 {
+            if stop || off >= SECTOR || len <= 0 {
                 break;
             }
             hops += 1;
@@ -187,10 +200,20 @@ impl Disc {
             area.truncate(n);
             cur = area;
         }
-        if !found {
+        if found {
+            info.name = Some(String::from_utf8_lossy(&name).into_owned()).filter(|n| valid_name(n));
+        }
+        Ok(info)
+    }
+
+    /// The "." record of the directory at `lba`, if the image holds one.
+    fn dot_record(&self, lba: u32) -> Result<Option<Vec<u8>>> {
+        let mut b = vec![0u8; 34];
+        let n = self.read_image(&mut b, i64::from(lba) * SECTOR)?;
+        if n < 34 || b[0] < 34 || b[32] != 1 || b[33] != 0 {
             return Ok(None);
         }
-        Ok(Some(String::from_utf8_lossy(&name).into_owned()).filter(|n| valid_name(n)))
+        Ok(Some(b))
     }
 
     fn walk_iso_dir(&mut self, rec: &[u8], prefix: &str, depth: u32, tree: Tree) -> Result<()> {
@@ -235,11 +258,22 @@ impl Disc {
             let rr = match tree {
                 Tree::RockRidge(skip) => {
                     let su = susp_area(r);
-                    self.rock_ridge_name(su.get(skip..).unwrap_or(&[]))?
+                    self.rock_ridge_info(su.get(skip..).unwrap_or(&[]))?
                 }
+                _ => RockRidge::default(),
+            };
+            // A moved directory is listed where its child link stands.
+            if rr.re && flags & 2 != 0 {
+                continue;
+            }
+            let child = match rr.cl {
+                Some(cl) if flags & 2 == 0 => match self.dot_record(cl)? {
+                    Some(dot) => Some(dot),
+                    None => continue,
+                },
                 _ => None,
             };
-            let shown = match (rr, tree) {
+            let shown = match (rr.name, tree) {
                 (Some(n), _) => n,
                 (None, Tree::Joliet) => match joliet_name(name) {
                     Some(n) => n,
@@ -248,6 +282,15 @@ impl Disc {
                 (None, _) => strip_version(&String::from_utf8_lossy(name)).to_string(),
             };
             let full = format!("{prefix}/{shown}");
+            if let Some(dot) = child {
+                self.add(File {
+                    path: full.clone(),
+                    is_dir: true,
+                    ..File::default()
+                });
+                self.walk_iso_dir(&dot, &full, depth + 1, tree)?;
+                continue;
+            }
             if flags & 2 != 0 {
                 self.add(File {
                     path: full.clone(),
