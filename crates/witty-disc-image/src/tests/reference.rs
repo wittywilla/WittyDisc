@@ -16,7 +16,6 @@
 
 use super::{
     nrg::{NrgBuilder, ce, cues, cuex, dao, dt},
-    tocfile::fmt_make_packs,
     util::{open_arc, read_all, tone, write},
 };
 use crate::{Disc, SECTOR_BYTES, Stream, Toc};
@@ -38,7 +37,14 @@ fn xcheck() -> &'static Path {
         let src = write(&dir, "xcheck.c", include_bytes!("xcheck.c"));
         let bin = dir.join("xcheck");
         let flags = Command::new("pkg-config")
-            .args(["--cflags", "--libs", "libcdio_paranoia", "libcdio_cdda", "libcdio", "libdiscid"])
+            .args([
+                "--cflags",
+                "--libs",
+                "libcdio_paranoia",
+                "libcdio_cdda",
+                "libcdio",
+                "libdiscid",
+            ])
             .output()
             .expect("pkg-config is needed to build the reference cross-checks");
         assert!(
@@ -55,7 +61,11 @@ fn xcheck() -> &'static Path {
             .args(flags.split_whitespace())
             .output()
             .expect("a C compiler (cc) is needed to build the reference cross-checks");
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         bin
     })
 }
@@ -75,7 +85,8 @@ fn run(cmd: &mut Command) -> String {
 /// Names the image by its file name, run in its folder: libcdio finds a TOC file's data files from
 /// the folder it runs in.
 fn in_folder<'a>(cmd: &'a mut Command, image: &Path) -> &'a mut Command {
-    cmd.arg(image.file_name().unwrap()).current_dir(image.parent().unwrap())
+    cmd.arg(image.file_name().unwrap())
+        .current_dir(image.parent().unwrap())
 }
 
 /// What libcdio reads from an image.
@@ -104,7 +115,9 @@ fn libcdio(image: &Path) -> Listed {
                 ));
             }
             "leadout" => l.lead_out = w[1].parse().unwrap(),
-            "text" => l.text.push((w[1].parse().unwrap(), w[2].into(), w[3].into())),
+            "text" => l
+                .text
+                .push((w[1].parse().unwrap(), w[2].into(), w[3].into())),
             _ => panic!("xcheck said {line:?}"),
         }
     }
@@ -139,15 +152,30 @@ fn our_text(d: &Disc) -> Vec<(i64, String, String)> {
 fn same_toc(image: &Path) -> Arc<Disc> {
     let d = open_arc(image);
     let lib = libcdio(image);
-    let ours: Vec<(i64, i64, bool)> = d.tracks.iter().map(|t| (t.number, t.start, t.audio)).collect();
+    let ours: Vec<(i64, i64, bool)> = d
+        .tracks
+        .iter()
+        .map(|t| (t.number, t.start, t.audio))
+        .collect();
     let theirs: Vec<(i64, i64, bool)> = lib.tracks.iter().map(|t| (t.0, t.1, t.3)).collect();
     assert_eq!(ours, theirs, "{}: the tracks", image.display());
     for (t, l) in d.tracks.iter().zip(&lib.tracks) {
         if let Some(pregap) = l.2 {
-            assert_eq!(t.pregap, pregap, "{}: track {}'s pregap", image.display(), t.number);
+            assert_eq!(
+                t.pregap,
+                pregap,
+                "{}: track {}'s pregap",
+                image.display(),
+                t.number
+            );
         }
     }
-    assert_eq!(d.tracks.last().unwrap().end, lib.lead_out, "{}: the lead-out", image.display());
+    assert_eq!(
+        d.tracks.last().unwrap().end,
+        lib.lead_out,
+        "{}: the lead-out",
+        image.display()
+    );
     assert_eq!(our_text(&d), lib.text, "{}: the CD-TEXT", image.display());
     d
 }
@@ -162,11 +190,26 @@ fn same_rip(image: &Path, d: &Arc<Disc>) {
         let said = run(in_folder(Command::new(xcheck()).arg("rip"), image)
             .arg(t.number.to_string())
             .arg(&out));
-        let f: Vec<i64> = said.split_whitespace().skip(1).map(|v| v.parse().unwrap()).collect();
+        let f: Vec<i64> = said
+            .split_whitespace()
+            .skip(1)
+            .map(|v| v.parse().unwrap())
+            .collect();
         let theirs = std::fs::read(&out).unwrap();
         let ours = read_all(&Stream::range(d.clone(), f[0], f[1]).unwrap());
-        assert!(ours == theirs, "{}: track {} rips differently", image.display(), t.number);
-        assert_eq!(f[0], t.start, "{}: track {} starts", image.display(), t.number);
+        assert!(
+            ours == theirs,
+            "{}: track {} rips differently",
+            image.display(),
+            t.number
+        );
+        assert_eq!(
+            f[0],
+            t.start,
+            "{}: track {} starts",
+            image.display(),
+            t.number
+        );
         let track = read_all(&Stream::track(d.clone(), t.number).unwrap());
         assert!(
             theirs.starts_with(&track) && track.len() as i64 == t.sectors() * SECTOR_BYTES,
@@ -187,13 +230,21 @@ fn same_ids(toc: &Toc) {
         .args(toc.offsets.iter().map(|o| o.to_string()));
     let said = run(&mut cmd);
     let mut lines = said.lines();
-    assert_eq!(lines.next(), Some(format!("musicbrainz {}", toc.music_brainz_id()).as_str()), "{toc:?}");
+    assert_eq!(
+        lines.next(),
+        Some(format!("musicbrainz {}", toc.music_brainz_id()).as_str()),
+        "{toc:?}"
+    );
     // libdiscid's freedb id sums tracks from 1. A table of contents whose first audio track is
     // above 1 doesn't carry the data track before it, so only a disc whose audio starts at 1 is
     // compared; the MusicBrainz id and the lookup string are compared for every one.
     let freedb = lines.next();
     if toc.first == 1 {
-        assert_eq!(freedb, Some(format!("freedb {}", toc.cddb_id()).as_str()), "{toc:?}");
+        assert_eq!(
+            freedb,
+            Some(format!("freedb {}", toc.cddb_id()).as_str()),
+            "{toc:?}"
+        );
     }
     assert_eq!(
         lines.next(),
@@ -204,7 +255,12 @@ fn same_ids(toc: &Toc) {
 
 /// Three tracks of tone; the second has a one-second pregap. 1025 sectors in all.
 fn disc_bin() -> Vec<u8> {
-    [tone(0, 300, 440.0), tone(300, 475, 550.0), tone(775, 250, 660.0)].concat()
+    [
+        tone(0, 300, 440.0),
+        tone(300, 475, 550.0),
+        tone(775, 250, 660.0),
+    ]
+    .concat()
 }
 
 const CUE: &str = r#"REM A disc made for the tests
@@ -229,7 +285,7 @@ FILE "disc.bin" BINARY
 /// The same disc as a cdrdao table of contents.
 const TOC: &str = r#"CD_DA
 CD_TEXT {
-  LANGUAGE_MAP { 0 : EN }
+  LANGUAGE_MAP { 0 : 9 }
   LANGUAGE 0 { TITLE "Disc Title" PERFORMER "Disc Performer" SONGWRITER "Disc Writer" }
 }
 TRACK AUDIO
@@ -266,6 +322,47 @@ fn a_cdrdao_toc_reads_and_rips_as_libcdio_reads_it() {
     same_ids(&d.toc());
 }
 
+/// CD-TEXT as a disc carries it: one block in ISO 8859-1, each pack naming the track its first
+/// character belongs to and how far into that string it starts, then the size information packs
+/// (0x8f) that say how many packs of each kind there are.
+fn cd_text(kinds: &[(u8, &[&str])], last_track: u8) -> Vec<u8> {
+    fn pack(kind: u8, track: u8, seq: u8, pos: u8, data: &[u8]) -> [u8; 18] {
+        let mut p = [0u8; 18];
+        p[..4].copy_from_slice(&[kind, track, seq, pos.min(15)]);
+        p[4..4 + data.len()].copy_from_slice(data);
+        let crc = !crate::cdtext::crc_ccitt(&p[..16]);
+        p[16..].copy_from_slice(&crc.to_be_bytes());
+        p
+    }
+    let (mut out, mut seq, mut counts) = (Vec::new(), 0u8, [0u8; 16]);
+    for (kind, strs) in kinds {
+        // Each byte, with the track it belongs to and how far into its string it is.
+        let mut bytes = Vec::new();
+        for (track, s) in strs.iter().enumerate() {
+            for (at, b) in s.bytes().chain([0]).enumerate() {
+                bytes.push((b, track as u8, at as u8));
+            }
+        }
+        for chunk in bytes.chunks(12) {
+            let data: Vec<u8> = chunk.iter().map(|c| c.0).collect();
+            out.extend_from_slice(&pack(*kind, chunk[0].1, seq, chunk[0].2, &data));
+            counts[usize::from(kind - 0x80)] += 1;
+            seq += 1;
+        }
+    }
+    counts[15] = 3;
+    let mut info = [0u8; 36];
+    info[..4].copy_from_slice(&[0, 1, last_track, 0]);
+    info[4..20].copy_from_slice(&counts);
+    info[20] = seq + 2; // the last pack's number in block 0
+    info[28] = 0x09; // English
+    for (k, data) in info.chunks(12).enumerate() {
+        out.extend_from_slice(&pack(0x8f, k as u8, seq, 0, data));
+        seq += 1;
+    }
+    out
+}
+
 /// A Nero disc-at-once image as Nero writes one: track 1's two-second pregap stored before it,
 /// track 2 with a one-second pregap, an index 0 and an index 1 for each track, and CD-TEXT.
 fn nero_image(pcm: &[u8], v1: bool) -> Vec<u8> {
@@ -283,19 +380,32 @@ fn nero_image(pcm: &[u8], v1: bool) -> Vec<u8> {
     ];
     let tracks = [
         dt("", 2352, 7, 0, lead, lead + 300 * SB),
-        dt("", 2352, 7, lead + 300 * SB, lead + 375 * SB, lead + 800 * SB),
+        dt(
+            "",
+            2352,
+            7,
+            lead + 300 * SB,
+            lead + 375 * SB,
+            lead + 800 * SB,
+        ),
     ];
     if v1 {
-        n.chunk("CUES", &cues(&entries)).chunk("DAOI", &dao(false, "", 1, 2, &tracks));
+        n.chunk("CUES", &cues(&entries))
+            .chunk("DAOI", &dao(false, "", 1, 2, &tracks));
     } else {
-        n.chunk("CUEX", &cuex(&entries)).chunk("DAOX", &dao(true, "", 1, 2, &tracks));
+        n.chunk("CUEX", &cuex(&entries))
+            .chunk("DAOX", &dao(true, "", 1, 2, &tracks));
     }
-    let packs = [
-        fmt_make_packs(0x80, &["Disc Title", "First", "Second"]),
-        fmt_make_packs(0x81, &["Disc Performer", "One Performer", "Two Performer"]),
-    ]
-    .concat();
-    n.chunk("CDTX", &packs).chunk("SINF", &[0, 0, 0, 2]).chunk("MTYP", &[0, 0, 0, 1]);
+    let packs = cd_text(
+        &[
+            (0x80, &["Disc Title", "First", "Second"]),
+            (0x81, &["Disc Performer", "One Performer", "Two Performer"]),
+        ],
+        2,
+    );
+    n.chunk("CDTX", &packs)
+        .chunk("SINF", &[0, 0, 0, 2])
+        .chunk("MTYP", &[0, 0, 0, 1]);
     n.bytes()
 }
 
@@ -303,7 +413,11 @@ fn nero_image(pcm: &[u8], v1: bool) -> Vec<u8> {
 fn an_nrg_reads_and_rips_as_libcdio_reads_it() {
     for v1 in [false, true] {
         let dir = tempfile::tempdir().unwrap();
-        let nrg = write(dir.path(), "disc.nrg", &nero_image(&tone(0, 800, 440.0), v1));
+        let nrg = write(
+            dir.path(),
+            "disc.nrg",
+            &nero_image(&tone(0, 800, 440.0), v1),
+        );
         let d = same_toc(&nrg);
         assert_eq!(d.tracks.len(), 2);
         same_rip(&nrg, &d);
@@ -327,10 +441,21 @@ fn flac_written_here_decodes_with_the_flac_tool() {
         run(Command::new("flac").args(["--silent", "--test"]).arg(&flac));
         let raw = dir.path().join(format!("{}.raw", t.number));
         run(Command::new("flac")
-            .args(["--silent", "--decode", "--force-raw-format", "--endian=little", "--sign=signed", "-o"])
+            .args([
+                "--silent",
+                "--decode",
+                "--force-raw-format",
+                "--endian=little",
+                "--sign=signed",
+                "-o",
+            ])
             .arg(&raw)
             .arg(&flac));
-        assert!(std::fs::read(&raw).unwrap() == read_all(&s), "track {}", t.number);
+        assert!(
+            std::fs::read(&raw).unwrap() == read_all(&s),
+            "track {}",
+            t.number
+        );
     }
 }
 
@@ -343,7 +468,13 @@ fn flac_from_the_flac_tool_reads_here() {
         let dir = tempfile::tempdir().unwrap();
         let raw = write(dir.path(), "disc.raw", &bin);
         run(Command::new("flac")
-            .args(["--silent", level, "--force-raw-format", "--endian=little", "--sign=signed"])
+            .args([
+                "--silent",
+                level,
+                "--force-raw-format",
+                "--endian=little",
+                "--sign=signed",
+            ])
             .args(["--channels=2", "--bps=16", "--sample-rate=44100", "-o"])
             .arg(dir.path().join("disc.flac"))
             .arg(&raw));
@@ -352,7 +483,11 @@ fn flac_from_the_flac_tool_reads_here() {
         for t in d.audio_tracks() {
             let at = (t.start * SECTOR_BYTES) as usize;
             let want = &bin[at..at + (t.sectors() * SECTOR_BYTES) as usize];
-            assert!(read_all(&Stream::track(d.clone(), t.number).unwrap()) == want, "{level}: track {}", t.number);
+            assert!(
+                read_all(&Stream::track(d.clone(), t.number).unwrap()) == want,
+                "{level}: track {}",
+                t.number
+            );
         }
     }
 }
