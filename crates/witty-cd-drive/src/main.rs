@@ -35,8 +35,8 @@ fn main() -> ExitCode {
     #[cfg(windows)]
     let mut backend = windows::Windows::new();
     let mut t = Stream::new(
-        BufReader::new(std::io::stdin().lock()),
-        BufWriter::new(std::io::stdout().lock()),
+        BufReader::new(std::io::stdin()),
+        BufWriter::new(std::io::stdout()),
     );
     match serve(&mut t, &mut backend) {
         Ok(()) => ExitCode::SUCCESS,
