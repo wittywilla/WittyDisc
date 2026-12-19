@@ -228,6 +228,12 @@ fn an_unknown_request_and_a_helper_that_ends() {
     });
     let mut c = Client::new(b);
     assert_eq!(c.list().unwrap_err().code(), Some(codes::UNSUPPORTED));
+    let notes = c.take_notes();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(
+        notes[0].header.get::<String>("disc").as_deref(),
+        Some("out")
+    );
     helper.join().unwrap();
     assert!(matches!(c.list(), Err(DriveError::Gone)));
 }

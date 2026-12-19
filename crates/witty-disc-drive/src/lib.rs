@@ -29,8 +29,10 @@
 //! Detection only: a protected disc is reported, never unlocked.
 
 use serde::{Deserialize, Serialize};
-use std::io::{Read, Write};
+use witty_disc_wire::link::{self, Link};
 use witty_disc_wire::{Frame, Header, WireError};
+
+pub use link::{LinkError as DriveError, MessageSocket, Messages, Stream, Transport};
 
 /// Bytes in a raw audio sector.
 pub const SECTOR_BYTES: usize = 2352;
@@ -58,24 +60,18 @@ pub mod flags {
     pub const UNREADABLE: u8 = 4;
 }
 
-/// Refusal codes, as [`WireError::code`] carries them.
+/// Refusal codes, as [`WireError::code`] carries them: those every helper shares, and the drives'
+/// own.
 pub mod codes {
+    pub use witty_disc_wire::link::codes::*;
     /// No disc in the drive, or it was taken out.
     pub const NO_DISC: &str = "no-disc";
     /// No such drive.
     pub const NO_DRIVE: &str = "no-drive";
     /// The disc has no audio track.
     pub const NOT_AUDIO: &str = "not-audio";
-    /// The drive wouldn't read it.
-    pub const NO_READ: &str = "no-read";
     /// This system gives no raw access to the drive.
     pub const NO_RAW_ACCESS: &str = "no-raw-access";
-    /// `read` or `readData` before `open`.
-    pub const NOT_OPEN: &str = "not-open";
-    /// A request the helper can't read.
-    pub const BAD_REQUEST: &str = "bad-request";
-    /// The helper doesn't do that on this system.
-    pub const UNSUPPORTED: &str = "unsupported";
 }
 
 /// An optical drive.
@@ -152,71 +148,6 @@ pub struct Sectors {
     pub flags: Vec<u8>,
 }
 
-/// Why the helper can't do it.
-#[derive(Debug, thiserror::Error)]
-pub enum DriveError {
-    /// The helper refused, with one of [`codes`].
-    #[error("{}", .0.detail)]
-    Refused(WireError),
-    /// The helper or the connection to it failed.
-    #[error("the drive helper: {0}")]
-    Wire(#[from] witty_disc_wire::Error),
-    /// The helper ended.
-    #[error("the drive helper stopped")]
-    Gone,
-    /// The helper answered something that can't be right.
-    #[error("the drive helper answered: {0}")]
-    Answer(String),
-}
-
-impl DriveError {
-    /// A refusal with this code.
-    pub fn refused(code: &str, detail: impl Into<String>) -> DriveError {
-        DriveError::Refused(WireError {
-            code: code.into(),
-            detail: detail.into(),
-        })
-    }
-
-    /// The refusal's code, if it was one.
-    pub fn code(&self) -> Option<&str> {
-        match self {
-            DriveError::Refused(e) => Some(&e.code),
-            _ => None,
-        }
-    }
-}
-
-/// Where frames go: one socket message each, or length-prefixed on a byte stream.
-pub trait Transport: Send {
-    /// Sends a frame.
-    fn send(&mut self, f: &Frame) -> Result<(), witty_disc_wire::Error>;
-    /// The next frame; `None` when the other end closed.
-    fn recv(&mut self) -> Result<Option<Frame>, witty_disc_wire::Error>;
-}
-
-/// Frames after their length on a byte stream: a child's stdin and stdout, a pipe.
-pub struct Stream<R, W> {
-    r: R,
-    w: W,
-}
-
-impl<R: Read + Send, W: Write + Send> Stream<R, W> {
-    /// Reads from `r` and writes to `w`.
-    pub fn new(r: R, w: W) -> Self {
-        Stream { r, w }
-    }
-}
-
-impl<R: Read + Send, W: Write + Send> Transport for Stream<R, W> {
-    fn send(&mut self, f: &Frame) -> Result<(), witty_disc_wire::Error> {
-        witty_disc_wire::write_frame(&mut self.w, f)
-    }
-    fn recv(&mut self) -> Result<Option<Frame>, witty_disc_wire::Error> {
-        witty_disc_wire::read_frame(&mut self.r)
-    }
-}
-
 /// What the helper does, on one system. Errors are refusals ([`DriveError::refused`]).
 pub trait Backend {
     /// The optical drives.
@@ -238,17 +169,24 @@ pub trait Backend {
     fn close(&mut self);
 }
 
-/// Answers requests with `b` until the other end closes.
-pub fn serve(t: &mut dyn Transport, b: &mut dyn Backend) -> Result<(), witty_disc_wire::Error> {
-    while let Some(req) = t.recv()? {
-        let f = answer(b, &req.header);
-        t.send(&f)?;
+/// A [`Backend`] as the shared serve loop's handler.
+struct Drives<'a>(&'a mut dyn Backend);
+
+impl link::Handler for Drives<'_> {
+    fn handle(&mut self, req: &Frame, _: &mut dyn link::Sink) -> Result<Frame, WireError> {
+        answer(self.0, &req.header)
     }
-    b.close();
-    Ok(())
+    fn close(&mut self) {
+        self.0.close();
+    }
 }
 
-fn answer(b: &mut dyn Backend, h: &Header) -> Frame {
+/// Answers requests with `b` until the other end closes, then closes it.
+pub fn serve(t: &mut dyn Transport, b: &mut dyn Backend) -> Result<(), witty_disc_wire::Error> {
+    link::serve(t, &mut Drives(b))
+}
+
+fn answer(b: &mut dyn Backend, h: &Header) -> Result<Frame, WireError> {
     let id = h.id;
     let ok = || Header::answer(id);
     let path = || {
@@ -315,47 +253,37 @@ fn answer(b: &mut dyn Backend, h: &Header) -> Frame {
             format!("The drive helper doesn't know {other:?}."),
         )),
     };
-    done.unwrap_or_else(|e| {
-        let (code, detail) = match e {
-            DriveError::Refused(w) => (w.code, w.detail),
-            other => (codes::NO_READ.into(), other.to_string()),
-        };
-        Frame::new(Header::refusal(id, &code, detail))
+    done.map_err(|e| match e {
+        DriveError::Refused(w) => w,
+        other => WireError {
+            code: codes::NO_READ.into(),
+            detail: other.to_string(),
+        },
     })
 }
 
 /// The program's side: asks the helper over a [`Transport`], one request at a time.
 pub struct Client<T: Transport> {
-    t: T,
-    next: u64,
+    link: Link<T>,
 }
 
 impl<T: Transport> Client<T> {
     /// A client talking over `t`.
     pub fn new(t: T) -> Self {
-        Client { t, next: 1 }
+        Client { link: Link::new(t) }
     }
 
     fn ask(&mut self, h: Header) -> Result<Frame, DriveError> {
-        let id = h.id;
-        self.t.send(&Frame::new(h))?;
-        let f = self.t.recv()?.ok_or(DriveError::Gone)?;
-        if f.header.id != id {
-            return Err(DriveError::Answer(format!(
-                "answer {} to request {id}",
-                f.header.id
-            )));
-        }
-        match f.header.error {
-            Some(e) => Err(DriveError::Refused(e)),
-            None => Ok(f),
-        }
+        self.link.ask(Frame::new(h))
     }
 
     fn request(&mut self, op: &str) -> Header {
-        let id = self.next;
-        self.next += 1;
-        Header::request(id, op)
+        self.link.request(op)
+    }
+
+    /// What the helper said unasked since the last call (a disc taken out, say).
+    pub fn take_notes(&mut self) -> Vec<Frame> {
+        self.link.take_notes()
     }
 
     fn field<V: serde::de::DeserializeOwned>(f: &Frame, name: &str) -> Result<V, DriveError> {

@@ -120,3 +120,111 @@ async fn the_same_on_a_tokio_stream() {
     );
     assert!(nonblocking::read_frame(&mut b).await.unwrap().is_none());
 }
+
+mod link {
+    use crate::link::*;
+    use crate::{Frame, Header, WireError};
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex};
+
+    /// Two ends of a message socket, in memory.
+    #[derive(Clone, Default)]
+    struct Pipe(Arc<Mutex<VecDeque<Vec<u8>>>>, Arc<Mutex<VecDeque<Vec<u8>>>>);
+
+    impl MessageSocket for Pipe {
+        fn send_message(&mut self, b: Vec<u8>) -> std::io::Result<()> {
+            self.1.lock().unwrap().push_back(b);
+            Ok(())
+        }
+        fn recv_message(&mut self) -> std::io::Result<Option<Vec<u8>>> {
+            Ok(self.0.lock().unwrap().pop_front())
+        }
+    }
+
+    fn other(p: &Pipe) -> Pipe {
+        Pipe(p.1.clone(), p.0.clone())
+    }
+
+    /// Echoes `n` back doubled, says "ticked" unasked first, refuses "no".
+    struct Doubler(bool);
+
+    impl Handler for Doubler {
+        fn handle(&mut self, req: &Frame, out: &mut dyn Sink) -> Result<Frame, WireError> {
+            if req.header.op == "no" {
+                return Err(WireError {
+                    code: codes::BUSY.into(),
+                    detail: "Not now.".into(),
+                });
+            }
+            out.notify(Frame::new(
+                Header::request(99, "ignored").with("ticked", true),
+            ))
+            .unwrap();
+            let n: u64 = req.header.get("n").unwrap_or(0);
+            Ok(Frame {
+                header: Header::answer(12345).with("n", n * 2),
+                payload: req.payload.clone(),
+            })
+        }
+        fn close(&mut self) {
+            self.0 = true;
+        }
+    }
+
+    #[test]
+    fn a_helper_answers_notifies_and_refuses_over_a_message_socket() {
+        let program = Pipe::default();
+        let mut l = Link::new(Messages(program.clone()));
+        let (a, b) = (l.request("double").with("n", 21), l.request("no"));
+        assert_eq!((a.id, b.id), (1, 2));
+        // The program's requests, then a stray request of the helper's own, which is skipped.
+        let mut to_helper = Messages(other(&program));
+        to_helper
+            .0
+            .send_message(
+                Frame::new(Header::request(HELPER_IDS, "x"))
+                    .encode()
+                    .unwrap(),
+            )
+            .unwrap();
+        program.1.lock().unwrap().push_back(
+            Frame {
+                header: a,
+                payload: vec![7; 3],
+            }
+            .encode()
+            .unwrap(),
+        );
+        program
+            .1
+            .lock()
+            .unwrap()
+            .push_back(Frame::new(b).encode().unwrap());
+        // Requests the program sent go the other way round: move them to the helper's inbox.
+        let mut sent: VecDeque<Vec<u8>> = std::mem::take(&mut *program.1.lock().unwrap());
+        let helper = Pipe(
+            Arc::new(Mutex::new(std::mem::take(&mut sent))),
+            program.0.clone(),
+        );
+        let mut d = Doubler(false);
+        serve(&mut Messages(helper), &mut d).unwrap();
+        assert!(d.0, "closed when the program went");
+        // The program reads: a note, its answer with the request's id, a note, a refusal.
+        let mut l = Link::new(Messages(Pipe(program.0.clone(), Arc::default())));
+        let mut fake = |id, op: &str| Frame::new(Header::request(id, op));
+        let got = l.ask(fake(1, "double")).unwrap();
+        assert_eq!(
+            (got.header.id, got.header.get::<u64>("n"), got.payload),
+            (1, Some(42), vec![7; 3])
+        );
+        let e = l.ask(fake(2, "no")).unwrap_err();
+        assert_eq!(
+            (e.code(), e.to_string()),
+            (Some(codes::BUSY), "Not now.".into())
+        );
+        let notes = l.take_notes();
+        assert_eq!(notes.len(), 1, "the refused request sent none");
+        assert_eq!((notes[0].header.id, notes[0].header.op.as_str()), (0, ""));
+        assert!(matches!(l.ask(fake(3, "double")), Err(LinkError::Gone)));
+    }
+}

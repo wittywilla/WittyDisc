@@ -20,10 +20,15 @@
 //! A whole frame is at most [`MAX_FRAME`] bytes, the most a module's process socket carries in one
 //! message. On a socket one message is one frame. On a byte stream (a child's stdin and stdout)
 //! each frame goes after its length, a `u32` in little-endian ([`write_frame`], [`read_frame`]).
+//!
+//! [`link`] is the rest every helper shares: transports, the program's [`link::Link`], the
+//! helper's [`link::serve`], notifications and the refusal codes all helpers mean the same by.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::io::{self, Read, Write};
+
+pub mod link;
 
 /// The frames' version.
 pub const VERSION: u32 = 1;

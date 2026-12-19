@@ -10,7 +10,6 @@ repository.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
 witty-disc-wire = { path = "../witty-disc-wire" }
 
 [lints]
