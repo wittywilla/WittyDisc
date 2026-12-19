@@ -1,0 +1,17 @@
+[package]
+name = "witty-disc-drive"
+description = "Optical drives through a native helper: drive lists, tables of contents, verified sector reads and protection detection, with no native code of its own"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+witty-disc-wire = { path = "../witty-disc-wire" }
+
+[lints]
+workspace = true
