@@ -61,7 +61,7 @@ fn joliet_name(raw: &[u8]) -> Option<String> {
 fn susp_area(r: &[u8]) -> &[u8] {
     let name_len = usize::from(r.get(32).copied().unwrap_or(0));
     // An even name length is followed by a pad byte.
-    let start = 33 + name_len + usize::from(name_len % 2 == 0);
+    let start = 33 + name_len + usize::from(name_len.is_multiple_of(2));
     r.get(start..).unwrap_or(&[])
 }
 

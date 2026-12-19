@@ -12,7 +12,7 @@ const SECTORS: usize = 128;
 /// One directory record with a system use area after the name.
 fn rec(name: &[u8], lba: u32, size: u32, dir: bool, su: &[u8]) -> Vec<u8> {
     let mut l = 33 + name.len();
-    if name.len() % 2 == 0 {
+    if name.len().is_multiple_of(2) {
         l += 1;
     }
     let su_at = l;
