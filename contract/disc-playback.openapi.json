@@ -209,6 +209,28 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "w",
+            "in": "query",
+            "required": false,
+            "description": "The width to draw at, in square pixels; with h.",
+            "schema": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 7680
+            }
+          },
+          {
+            "name": "h",
+            "in": "query",
+            "required": false,
+            "description": "The height to draw at; with w.",
+            "schema": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 4320
+            }
           }
         ],
         "responses": {
@@ -225,6 +247,9 @@
           },
           "default": {
             "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "description": "w without h, h without w, or a size outside 16 to 7680 by 4320."
           }
         }
       }
