@@ -283,20 +283,40 @@ FILE "disc.bin" BINARY
 "#;
 
 /// The same disc as a cdrdao table of contents.
+/// As cdrdao writes a TOC file: one field to a line, which libcdio's reader needs (it reads the
+/// first word of each line), and the language map on one line, which it skips.
 const TOC: &str = r#"CD_DA
 CD_TEXT {
-  LANGUAGE_MAP { 0 : 9 }
-  LANGUAGE 0 { TITLE "Disc Title" PERFORMER "Disc Performer" SONGWRITER "Disc Writer" }
+  LANGUAGE_MAP { 0 : EN }
+  LANGUAGE 0 {
+    TITLE "Disc Title"
+    PERFORMER "Disc Performer"
+    SONGWRITER "Disc Writer"
+  }
 }
 TRACK AUDIO
-CD_TEXT { LANGUAGE 0 { TITLE "First" PERFORMER "One Performer" } }
+CD_TEXT {
+  LANGUAGE 0 {
+    TITLE "First"
+    PERFORMER "One Performer"
+  }
+}
 FILE "disc.bin" 00:00:00 00:04:00
 TRACK AUDIO
-CD_TEXT { LANGUAGE 0 { TITLE "Second" SONGWRITER "Two Writer" } }
+CD_TEXT {
+  LANGUAGE 0 {
+    TITLE "Second"
+    SONGWRITER "Two Writer"
+  }
+}
 FILE "disc.bin" 00:04:00 00:06:25
 START 00:01:00
 TRACK AUDIO
-CD_TEXT { LANGUAGE 0 { TITLE "Third" } }
+CD_TEXT {
+  LANGUAGE 0 {
+    TITLE "Third"
+  }
+}
 FILE "disc.bin" 00:10:25 00:03:25
 "#;
 
@@ -409,19 +429,27 @@ fn nero_image(pcm: &[u8], v1: bool) -> Vec<u8> {
     n.bytes()
 }
 
+/// libcdio reads Nero's second layout (CUEX, DAOX). Its reader of the first (CUES) takes each
+/// address's MSF bytes as a sector number, and says so itself ("untested (i.e. probably wrong) CUE
+/// MSF code"), so the first layout is checked against the second as read here.
 #[test]
 fn an_nrg_reads_and_rips_as_libcdio_reads_it() {
-    for v1 in [false, true] {
-        let dir = tempfile::tempdir().unwrap();
-        let nrg = write(
-            dir.path(),
-            "disc.nrg",
-            &nero_image(&tone(0, 800, 440.0), v1),
+    let dir = tempfile::tempdir().unwrap();
+    let pcm = tone(0, 800, 440.0);
+    let nrg = write(dir.path(), "disc.nrg", &nero_image(&pcm, false));
+    let d = same_toc(&nrg);
+    assert_eq!(d.tracks.len(), 2);
+    same_rip(&nrg, &d);
+    same_ids(&d.toc());
+    let old = write(dir.path(), "old.nrg", &nero_image(&pcm, true));
+    let o = open_arc(&old);
+    assert_eq!(o.toc(), d.toc(), "the first layout reads as the second");
+    assert_eq!(our_text(&o), our_text(&d));
+    for t in 1..=2 {
+        assert_eq!(
+            read_all(&Stream::track(o.clone(), t).unwrap()),
+            read_all(&Stream::track(d.clone(), t).unwrap())
         );
-        let d = same_toc(&nrg);
-        assert_eq!(d.tracks.len(), 2);
-        same_rip(&nrg, &d);
-        same_ids(&d.toc());
     }
 }
 
