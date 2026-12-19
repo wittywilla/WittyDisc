@@ -204,6 +204,161 @@
           }
         }
       ]
+    },
+    {
+      "name": "media",
+      "summary": "A title's disc media for the server to play in one transcode, such as in a channel's playout: the media exactly as the host's transcode request takes it (file names, byte ranges, segments with their clocks, token), where the cut begins in it and how long the cut is. Nothing is rendered or transcoded by the call. Title 0 is the main one; from and to are seconds into the title as for stream, and a bad cut is a 422.",
+      "request": {
+        "type": "object",
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "ttn": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "from": {
+            "type": "number"
+          },
+          "to": {
+            "type": "number"
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "required": [
+          "media",
+          "start",
+          "length"
+        ],
+        "properties": {
+          "media": {
+            "type": "object",
+            "description": "The host's DiscMedia.",
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "token": {
+                "type": "string"
+              },
+              "container": {
+                "type": "string"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "extents": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                }
+              },
+              "segments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "bytes",
+                    "startSec",
+                    "durationSec"
+                  ],
+                  "properties": {
+                    "bytes": {
+                      "type": "integer"
+                    },
+                    "startSec": {
+                      "type": "number"
+                    },
+                    "durationSec": {
+                      "type": "number"
+                    },
+                    "basePts": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              },
+              "video": {
+                "type": "integer"
+              },
+              "audio": {
+                "type": "integer"
+              },
+              "audioFirst": {
+                "type": "boolean"
+              },
+              "frontOnly": {
+                "type": "boolean"
+              },
+              "loop": {
+                "type": "boolean"
+              },
+              "durationSec": {
+                "type": "number"
+              },
+              "stillSec": {
+                "type": "number"
+              },
+              "deinterlace": {
+                "type": "boolean"
+              },
+              "aspect": {
+                "type": "string"
+              },
+              "startSec": {
+                "type": "number"
+              },
+              "startOffset": {
+                "type": "integer"
+              },
+              "startAt": {
+                "type": "number"
+              },
+              "startPts": {
+                "type": "integer"
+              }
+            }
+          },
+          "start": {
+            "type": "number",
+            "minimum": 0
+          },
+          "length": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      },
+      "examples": [
+        {
+          "request": {
+            "item": "404",
+            "ttn": 0,
+            "from": 10,
+            "to": 70
+          },
+          "problem": {
+            "status": 404
+          }
+        }
+      ]
     }
   ]
 }

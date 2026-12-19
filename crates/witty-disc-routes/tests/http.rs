@@ -67,6 +67,16 @@ impl Session for Fake {
             media: (!unplayable).then(|| Media {
                 kind: "clip".into(),
                 token: "t1".into(),
+                container: "mpegts".into(),
+                files: vec!["BDMV/STREAM/00001.m2ts".into()],
+                extents: vec![[0, 0, 4096], [0, 8192, 2048]],
+                segments: vec![Segment {
+                    bytes: 6144,
+                    start_sec: 0.0,
+                    duration: 3600.0,
+                    base_pts: -1,
+                }],
+                duration: 3600.0,
                 start_sec,
                 ..Default::default()
             }),
@@ -1154,4 +1164,62 @@ async fn a_preview_is_low_power_small_and_ends_after_five_minutes() {
         .await
         .unwrap();
     assert_eq!(s["durationSec"], 100.0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn media_gives_the_titles_disc_media_and_where_the_cut_falls_in_it() {
+    let (_dir, h) = start();
+    let uses = ["features.use".to_owned()];
+    let c = h.client_with(Some(&sam()), &uses);
+    let ask = |q: Value| {
+        let c = &c;
+        async move { c.call_feature("disc.playback", "media", &q).await }
+    };
+    // The main title: its media as the host takes it, and the whole title as the cut.
+    let m = ask(json!({"item": "7", "ttn": 0})).await.unwrap();
+    assert_eq!(m["media"]["type"], "clip");
+    assert_eq!(m["media"]["token"], "t1");
+    assert_eq!(m["media"]["container"], "mpegts");
+    assert_eq!(m["media"]["files"], json!(["BDMV/STREAM/00001.m2ts"]));
+    assert_eq!(
+        m["media"]["extents"],
+        json!([[0, 0, 4096], [0, 8192, 2048]])
+    );
+    assert_eq!(
+        m["media"]["segments"],
+        json!([{"bytes": 6144, "startSec": 0.0, "durationSec": 3600.0, "basePts": -1}])
+    );
+    assert_eq!(m["media"]["durationSec"], 3600.0);
+    assert_eq!(
+        (m["start"].as_f64(), m["length"].as_f64()),
+        (Some(0.0), Some(3600.0))
+    );
+    // A cut: where it begins in the media, and its length.
+    let m = ask(json!({"item": "7", "from": 100, "to": 160}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (m["start"].as_f64(), m["length"].as_f64()),
+        (Some(100.0), Some(60.0))
+    );
+    let m = ask(json!({"item": "7", "from": 3000})).await.unwrap();
+    assert_eq!(
+        (m["start"].as_f64(), m["length"].as_f64()),
+        (Some(3000.0), Some(600.0))
+    );
+    // A bad range is a 422, a missing title a 404.
+    for q in [
+        json!({"item": "7", "from": 200, "to": 100}),
+        json!({"item": "7", "to": 3601}),
+        json!({"item": "7", "from": 3600}),
+    ] {
+        assert_eq!(ask(q).await.unwrap_err().status, 422);
+    }
+    assert_eq!(
+        ask(json!({"item": "7", "ttn": 9}))
+            .await
+            .unwrap_err()
+            .status,
+        404
+    );
 }

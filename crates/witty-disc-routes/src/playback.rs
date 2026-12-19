@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use witty::{Cx, Module, Problem};
-use witty_disc_session::{Info, Start, TitleInfo};
+use witty_disc_session::{Info, Media, Presentation, Start, TitleInfo};
 
 use crate::{Config, files::host_disc, stream, thumbs};
 
@@ -303,17 +303,21 @@ fn check_cut(from: Option<f64>, to: Option<f64>, length: f64) -> Result<(), Stri
     Ok(())
 }
 
-async fn play(cfg: Config, cx: Cx, q: Value) -> Result<Playout, Problem> {
-    let ask: Ask = serde_json::from_value(q).map_err(|e| bad(&e.to_string()))?;
-    let (from, to, preview) = (ask.from, ask.to, ask.preview);
-    let low_power = preview || (cfg.prefs)(&cx.host().get_settings().await?).low_power;
-    let (title, found) = with_disc(&cfg, &cx, &ask.item, move |s| {
+/// Starts the title asked for at `from` (or its chapter) and checks the cut: the title, and the media and
+/// presentation where it begins. A missing title is 404; a bad cut 422.
+async fn begin(
+    cfg: &Config,
+    cx: &Cx,
+    ask: &Ask,
+) -> Result<(TitleInfo, Media, Presentation), Problem> {
+    let (ttn, chapter) = (ask.ttn, ask.chapter.max(0));
+    let (from, to) = (ask.from, ask.to);
+    with_disc(cfg, cx, &ask.item, move |s| {
         let info = s.info();
-        let title = chosen(&info, ask.ttn).cloned()?;
+        let title = chosen(&info, ttn).cloned()?;
         if let Err(why) = check_cut(from, to, title.duration) {
             return Some(Err(why));
         }
-        let chapter = ask.chapter.max(0);
         let p = match from {
             // A second asks for the chapter it falls in: the title's chapter starts say which.
             Some(sec) => {
@@ -338,12 +342,44 @@ async fn play(cfg: Config, cx: Cx, q: Value) -> Result<Playout, Problem> {
             }),
         };
         let media = p.media.clone()?;
-        Some(Ok((title, (media, p))))
+        Some(Ok((title, media, p)))
     })
     .await?
     .ok_or_else(|| Problem::new(404, "DISC404", "The disc has no such title", ""))?
-    .map_err(|why| bad(&why))?;
-    let (media, p) = found;
+    .map_err(|why| bad(&why))
+}
+
+/// The answer to `media`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MediaAnswer {
+    /// The title's media, as the host's `DiscMedia`.
+    pub media: Media,
+    /// Seconds into the media where the cut begins.
+    pub start: f64,
+    /// How long the cut is, in seconds.
+    pub length: f64,
+}
+
+async fn media(cfg: Config, cx: Cx, q: Value) -> Result<MediaAnswer, Problem> {
+    let ask: Ask = serde_json::from_value(q).map_err(|e| bad(&e.to_string()))?;
+    let (title, media, _) = begin(&cfg, &cx, &ask).await?;
+    let start = ask.from.unwrap_or(media.start_sec);
+    let end = ask.to.unwrap_or(title.duration);
+    if ask.to.is_some() && end <= start {
+        return Err(bad("to is not after where the stream starts"));
+    }
+    Ok(MediaAnswer {
+        media,
+        start,
+        length: (end - start).max(0.0),
+    })
+}
+
+async fn play(cfg: Config, cx: Cx, q: Value) -> Result<Playout, Problem> {
+    let ask: Ask = serde_json::from_value(q).map_err(|e| bad(&e.to_string()))?;
+    let (from, to, preview) = (ask.from, ask.to, ask.preview);
+    let low_power = preview || (cfg.prefs)(&cx.host().get_settings().await?).low_power;
+    let (title, media, p) = begin(&cfg, &cx, &ask).await?;
     let mut opts = stream::options(&media, &p, low_power);
     let cut = from.is_some() || to.is_some() || preview;
     let mut duration_sec = title.duration;
@@ -387,10 +423,11 @@ async fn play(cfg: Config, cx: Cx, q: Value) -> Result<Playout, Problem> {
 
 /// Offers `disc.playback` on `module`.
 pub fn playback(module: Module, cfg: &Config) -> Module {
-    let (a, b) = (cfg.clone(), cfg.clone());
+    let (a, b, c) = (cfg.clone(), cfg.clone(), cfg.clone());
     module
         .feature(NAME, "titles", move |cx, q| titles(a.clone(), cx, q))
         .feature(NAME, "stream", move |cx, q| play(b.clone(), cx, q))
+        .feature(NAME, "media", move |cx, q| media(c.clone(), cx, q))
 }
 
 #[cfg(test)]
