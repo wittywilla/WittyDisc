@@ -141,10 +141,6 @@ mod link {
         }
     }
 
-    fn other(p: &Pipe) -> Pipe {
-        Pipe(p.1.clone(), p.0.clone())
-    }
-
     /// Echoes `n` back doubled, says "ticked" unasked first, refuses "no".
     struct Doubler(bool);
 
@@ -173,58 +169,64 @@ mod link {
 
     #[test]
     fn a_helper_answers_notifies_and_refuses_over_a_message_socket() {
-        let program = Pipe::default();
-        let mut l = Link::new(Messages(program.clone()));
+        let mut l = Link::new(Messages(Pipe::default()));
         let (a, b) = (l.request("double").with("n", 21), l.request("no"));
-        assert_eq!((a.id, b.id), (1, 2));
-        // The program's requests, then a stray request of the helper's own, which is skipped.
-        let mut to_helper = Messages(other(&program));
-        to_helper
-            .0
-            .send_message(
-                Frame::new(Header::request(HELPER_IDS, "x"))
-                    .encode()
-                    .unwrap(),
-            )
-            .unwrap();
-        program.1.lock().unwrap().push_back(
+        assert_eq!((a.id, b.id), (1, 2), "the program's ids count from 1");
+        // The helper's inbox: a stray frame from a helper request's range (skipped), then the two.
+        let inbox: VecDeque<Vec<u8>> = [
+            Frame::new(Header::request(HELPER_IDS, "x")),
             Frame {
+                header: a.clone(),
+                payload: vec![7; 3],
+            },
+            Frame::new(b.clone()),
+        ]
+        .iter()
+        .map(|f| f.encode().unwrap())
+        .collect();
+        let outbox = Arc::new(Mutex::new(VecDeque::new()));
+        let mut d = Doubler(false);
+        serve(
+            &mut Messages(Pipe(Arc::new(Mutex::new(inbox)), outbox.clone())),
+            &mut d,
+        )
+        .unwrap();
+        assert!(d.0, "closed when the program went");
+        assert_eq!(
+            outbox.lock().unwrap().len(),
+            3,
+            "a note, an answer, a refusal"
+        );
+        // The program reads the helper's outbox.
+        let mut l = Link::new(Messages(Pipe(outbox, Arc::default())));
+        let got = l
+            .ask(Frame {
                 header: a,
                 payload: vec![7; 3],
-            }
-            .encode()
-            .unwrap(),
-        );
-        program
-            .1
-            .lock()
-            .unwrap()
-            .push_back(Frame::new(b).encode().unwrap());
-        // Requests the program sent go the other way round: move them to the helper's inbox.
-        let mut sent: VecDeque<Vec<u8>> = std::mem::take(&mut *program.1.lock().unwrap());
-        let helper = Pipe(
-            Arc::new(Mutex::new(std::mem::take(&mut sent))),
-            program.0.clone(),
-        );
-        let mut d = Doubler(false);
-        serve(&mut Messages(helper), &mut d).unwrap();
-        assert!(d.0, "closed when the program went");
-        // The program reads: a note, its answer with the request's id, a note, a refusal.
-        let mut l = Link::new(Messages(Pipe(program.0.clone(), Arc::default())));
-        let mut fake = |id, op: &str| Frame::new(Header::request(id, op));
-        let got = l.ask(fake(1, "double")).unwrap();
+            })
+            .unwrap();
         assert_eq!(
             (got.header.id, got.header.get::<u64>("n"), got.payload),
             (1, Some(42), vec![7; 3])
         );
-        let e = l.ask(fake(2, "no")).unwrap_err();
+        let e = l.ask(Frame::new(b)).unwrap_err();
         assert_eq!(
             (e.code(), e.to_string()),
             (Some(codes::BUSY), "Not now.".into())
         );
         let notes = l.take_notes();
         assert_eq!(notes.len(), 1, "the refused request sent none");
-        assert_eq!((notes[0].header.id, notes[0].header.op.as_str()), (0, ""));
-        assert!(matches!(l.ask(fake(3, "double")), Err(LinkError::Gone)));
+        assert_eq!(
+            (
+                notes[0].header.id,
+                notes[0].header.op.as_str(),
+                notes[0].header.get::<bool>("ticked")
+            ),
+            (0, "", Some(true))
+        );
+        assert!(matches!(
+            l.ask(Frame::new(Header::request(3, "double"))),
+            Err(LinkError::Gone)
+        ));
     }
 }
