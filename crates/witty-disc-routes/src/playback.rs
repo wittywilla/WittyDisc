@@ -455,7 +455,8 @@ mod tests {
         );
         assert_eq!(
             got.iter().map(|s| s.end).collect::<Vec<_>>(),
-            [600.5, 0.0, 1800.0, 3600.0]
+            // A scene never ends before it starts: the second's unreadable successor gives it no length.
+            [600.5, 600.5, 1800.0, 3600.0]
         );
         assert_eq!(
             got.iter().map(|s| s.picture.as_deref()).collect::<Vec<_>>(),
