@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Ported from fuzz_chd_test.go.
+//! Mutated CHD images.
 //!
 //! These open whatever a deterministic mutator makes of the seeds and read a little of what comes
 //! back. All that is asked is that nothing panics, hangs or asks for far too much memory.

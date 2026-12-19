@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! `fuzz_formats_test.go`.
+//! Mutated CloneCD, Nero, cdrdao and descriptor images.
 //!
 //! Each target opens whatever the mutator writes and reads a little of what comes back, next to a
 //! small file for it to find. All that is asked is that nothing panics, hangs or asks for more
