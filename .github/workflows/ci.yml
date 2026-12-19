@@ -38,13 +38,13 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install libcdio libcdio-paranoia libdiscid flac pkg-config
       - run: cargo fmt --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
       # witty-disc-image's CD-audio side is a feature the DVD and Blu-ray modules leave off: both ways
       # must build, pass clippy and pass their tests.
-      - run: cargo build -p witty-disc-image --no-default-features
-      - run: cargo clippy -p witty-disc-image --all-targets --features audio -- -D warnings
-      - run: cargo test -p witty-disc-image --features audio
+      - run: cargo build --locked -p witty-disc-image --no-default-features
+      - run: cargo clippy --locked -p witty-disc-image --all-targets --features audio -- -D warnings
+      - run: cargo test --locked -p witty-disc-image --features audio
       # The drive helper as built: nothing it loads is named like a decryption library, and on
       # Windows it needs no Visual C++ runtime (checked with the toolchain's llvm-objdump).
       - name: The drive helper loads no decryption library

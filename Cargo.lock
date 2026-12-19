@@ -135,6 +135,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "cc"
+version = "1.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6bcc41d6ea6a5a81790848dd0b869637a838ca83a3947105d9d9e415cb25f915"
+dependencies = [
+ "find-msvc-tools",
+ "shlex",
+]
+
+[[package]]
 name = "cexpr"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -314,6 +324,12 @@ name = "fiat-crypto"
 version = "0.2.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
+
+[[package]]
+name = "find-msvc-tools"
+version = "0.1.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "flate2"
@@ -765,6 +781,12 @@ dependencies = [
  "der",
  "spki",
 ]
+
+[[package]]
+name = "pkg-config"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "portable-atomic"
@@ -1693,6 +1715,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "witty-cd-drive"
+version = "0.5.0"
+dependencies = [
+ "cc",
+ "pkg-config",
+ "tempfile",
+ "windows-sys",
+ "witty-disc-drive",
+ "witty-disc-wire",
+]
+
+[[package]]
 name = "witty-diag"
 version = "0.10.0-alpha"
 source = "git+https://github.com/wittywilla/WittyModule?rev=3c0665c#3c0665c964ab24c7511c884d9f9500e75aa5cfb1"
@@ -1710,6 +1744,15 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "witty-disc-fs",
+]
+
+[[package]]
+name = "witty-disc-drive"
+version = "0.5.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "witty-disc-wire",
 ]
 
 [[package]]
@@ -1759,6 +1802,16 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "witty-disc-fs",
+]
+
+[[package]]
+name = "witty-disc-wire"
+version = "0.5.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
