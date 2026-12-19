@@ -1,0 +1,1713 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Disc playback",
+    "version": "2.0.0",
+    "description": "What every app's disc player calls on a disc module (WittyDVD, WittyBluray), under /api/modules/<id>/. Served by the witty-disc-routes crate; the shapes are witty-disc-session's."
+  },
+  "paths": {
+    "/discs/{item}/sessions": {
+      "post": {
+        "operationId": "openDisc",
+        "summary": "Open an item's disc for the person asking, and start it.",
+        "description": "At most 16 discs are open on the server and 4 per account: the person's own oldest, or else the one left alone longest, makes way. A disc left alone 30 minutes is closed. A copy-protected disc is refused with 403 and the viewer's words in detail.",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The item: a DVD or Blu-ray image or folder.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The session, what to show first and the disc.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/sessions/{sid}": {
+      "get": {
+        "operationId": "getDiscSession",
+        "summary": "What to show now.",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "description": "The session's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What to show now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "closeDiscSession",
+        "summary": "Close the disc.",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "description": "The session's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Closed, or already gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/sessions/{sid}/action": {
+      "post": {
+        "operationId": "discAction",
+        "summary": "A key, a button, a menu, a chapter, a track or a pointer tap.",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "description": "The session's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Action"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What to show now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/sessions/{sid}/art/{art}/{kind}/{n}": {
+      "get": {
+        "operationId": "discArt",
+        "summary": "A menu picture: its overlay, a button's highlight (frame f of an animated one) or a picture of its opening effect.",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "description": "The session's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "art",
+            "in": "path",
+            "required": true,
+            "description": "The menu's art key.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "description": "overlay, highlight or effect.",
+            "schema": {
+              "enum": [
+                "overlay",
+                "highlight",
+                "effect"
+              ]
+            }
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "description": "The button or effect picture; may end in .png.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "f",
+            "in": "query",
+            "required": false,
+            "description": "The frame of an animated highlight.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "w",
+            "in": "query",
+            "required": false,
+            "description": "The width to draw at, in square pixels; with h.",
+            "schema": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 7680
+            }
+          },
+          {
+            "name": "h",
+            "in": "query",
+            "required": false,
+            "description": "The height to draw at; with w.",
+            "schema": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 4320
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture.",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "image/png"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "description": "w without h, h without w, or a size outside 16 to 7680 by 4320."
+          }
+        }
+      }
+    },
+    "/sessions/{sid}/sound/{id}": {
+      "get": {
+        "operationId": "discSound",
+        "summary": "A menu's button sound.",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "description": "The session's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The sound; may end in .wav.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sound.",
+            "content": {
+              "audio/wav": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "audio/wav"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/sessions/{sid}/subs": {
+      "get": {
+        "operationId": "discSubtitles",
+        "summary": "Subtitles that aren't in the stream, for a window of time (at most ten minutes).",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "description": "The session's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ttn",
+            "in": "query",
+            "required": false,
+            "description": "The title.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "stream",
+            "in": "query",
+            "required": false,
+            "description": "The subtitle stream.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "From, in seconds (default 0).",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "To, in seconds. Missing or not after from: two minutes after from. At most ten minutes after from.",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The subtitles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SubEvent"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "description": "The disc's subtitles couldn't be read.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sessions/{sid}/subpic/{key}": {
+      "get": {
+        "operationId": "discSubPicture",
+        "summary": "A subtitle's picture.",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "description": "The session's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "The subtitle's pic key; may end in .png.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture.",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "image/png"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/sessions/{sid}/bdj": {
+      "get": {
+        "operationId": "discJavaPoll",
+        "summary": "Waits up to 8 seconds for a Blu-ray's Java applications to change something.",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "description": "The session's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "description": "The last change seen.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BdjPoll"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/sessions/{sid}/bdj/frame": {
+      "get": {
+        "operationId": "discJavaFrame",
+        "summary": "The Java applications' graphics now.",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "description": "The session's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture.",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "image/png"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/discs/{item}/thumb/{ttn}/{n}": {
+      "get": {
+        "operationId": "discChapterPicture",
+        "summary": "A picture of a title's chapter, from its first moment: for the seek bar and a disc page's scenes.",
+        "description": "Anyone who may see the item. A copy-protected disc, a title or chapter that isn't there, or an item that isn't this module's disc answers 404. Pictures are made one at a time, so a slow machine is never asked for many at once.",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The disc's item id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ttn",
+            "in": "path",
+            "required": true,
+            "description": "The title number, from 1.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "description": "The chapter number, from 1; may end in .jpg.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture.",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "image/jpeg"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/views/disc-settings/{item}": {
+      "get": {
+        "operationId": "discSettingsDialog",
+        "summary": "The Disc settings dialog: its fields, their choices and the saved values.",
+        "description": "Anyone who may see the disc. An item that isn't this module's disc answers 404. The menu start is only among the choices for a disc that has menus.",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The disc's item id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The dialog's fields and values.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscSettingsDialog"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "put": {
+        "operationId": "discSettingsSave",
+        "summary": "Saves a disc's settings: content (empty, movie or tv), playMode (empty, menu or title), insertFx (empty, on or off).",
+        "description": "Administrators only (403 otherwise). A choice that isn't one, or menus on a disc with none, answers 422.",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The disc's item id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What was kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscSettings"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscSettings"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/views/disc-names/{item}": {
+      "get": {
+        "operationId": "discNamesDialog",
+        "summary": "The Name titles and scenes dialog: the film, its scenes, the bonus titles and the saved names.",
+        "description": "Anyone who may see the disc. An item that isn't this module's disc answers 404.",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The disc's item id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The dialog's fields and values.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscNamesDialog"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "put": {
+        "operationId": "discNamesSave",
+        "summary": "Saves a disc's names: titles by number and chapters by title and number. Empty names are dropped and their placeholders stay.",
+        "description": "Administrators only (403 otherwise). A number a disc can't have, or a name over 200 characters, answers 422.",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The disc's item id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What was kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscNames"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscNames"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "OpenRequest": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "$ref": "#/components/schemas/Start"
+          },
+          "menuLanguage": {
+            "type": "string"
+          },
+          "audioLanguage": {
+            "type": "string"
+          },
+          "subtitleLanguage": {
+            "type": "string"
+          },
+          "wide": {
+            "type": "boolean"
+          },
+          "angle": {
+            "type": "integer"
+          },
+          "ignoreLocks": {
+            "type": "boolean",
+            "description": "The viewer turned off the disc's locks. Left out, the session obeys them: a forbidden action changes nothing and the presentation's reason says why."
+          },
+          "parental": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8,
+            "description": "The DVD parental level to play at (1 to 8), choosing a disc's parental version of a film. Stricter than the module's limit is kept; looser is held to the limit. 0 or left out: the module's limit."
+          }
+        }
+      },
+      "Start": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "const": "disc"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "const": "menu"
+              },
+              "menu": {
+                "enum": [
+                  "root",
+                  "title",
+                  "audio",
+                  "subpicture",
+                  "angle",
+                  "chapter"
+                ]
+              },
+              "vts": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "mode",
+              "menu"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "const": "title"
+              },
+              "ttn": {
+                "type": "integer"
+              },
+              "chapter": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "mode",
+              "ttn"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "const": "from"
+              },
+              "ttn": {
+                "type": "integer"
+              },
+              "chapter": {
+                "type": "integer"
+              },
+              "sec": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "mode",
+              "ttn",
+              "chapter",
+              "sec"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "const": "item"
+              },
+              "ttn": {
+                "type": "integer"
+              },
+              "item": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "mode",
+              "ttn",
+              "item"
+            ]
+          }
+        ]
+      },
+      "Answer": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "presentation": {
+            "$ref": "#/components/schemas/Presentation"
+          },
+          "stream": {
+            "$ref": "#/components/schemas/Stream"
+          },
+          "info": {
+            "$ref": "#/components/schemas/Info"
+          },
+          "chapterNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the playing title's chapters, in order, when the module has any (an administrator's labels). Empty names are unnamed chapters. Absent when there are none."
+          },
+          "music": {
+            "$ref": "#/components/schemas/Stream",
+            "description": "Where to play the presentation's music, when it has any. The apps play it beside stream, which stays silent of it."
+          }
+        },
+        "required": [
+          "sessionId",
+          "presentation"
+        ]
+      },
+      "Stream": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Where to play it: a path from the server root, starting with /. The host makes it; the module passes it on unchanged."
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "token"
+        ]
+      },
+      "Info": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "mainTitle": {
+            "type": "integer"
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "n": {
+                  "type": "integer"
+                },
+                "durationSec": {
+                  "type": "number"
+                },
+                "chapters": {
+                  "type": "integer"
+                },
+                "main": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hasMenus": {
+            "type": "boolean"
+          },
+          "stereo3d": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Presentation": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "menu",
+              "title",
+              "stop"
+            ]
+          },
+          "serial": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "media": {
+            "$ref": "#/components/schemas/Media"
+          },
+          "menu": {
+            "$ref": "#/components/schemas/Menu"
+          },
+          "title": {
+            "$ref": "#/components/schemas/TitleView"
+          },
+          "protected": {
+            "type": "boolean"
+          },
+          "timerSec": {
+            "type": "number"
+          },
+          "pause": {
+            "type": "boolean"
+          },
+          "bdj": {
+            "type": "object",
+            "properties": {
+              "video": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "pointer": {
+                "type": "boolean"
+              }
+            }
+          },
+          "music": {
+            "$ref": "#/components/schemas/Media",
+            "description": "Music under a still picture or slideshow, on its own clock (a Blu-ray's sub-path audio): a second stream beside media."
+          }
+        },
+        "required": [
+          "kind",
+          "serial"
+        ]
+      },
+      "Media": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "enum": [
+              "clip",
+              "none"
+            ]
+          },
+          "token": {
+            "type": "string"
+          },
+          "container": {
+            "enum": [
+              "mpeg",
+              "mpegts"
+            ]
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "extents": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "bytes": {
+                  "type": "integer"
+                },
+                "startSec": {
+                  "type": "number"
+                },
+                "durationSec": {
+                  "type": "number"
+                },
+                "basePts": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "video": {
+            "type": "integer"
+          },
+          "audio": {
+            "type": "integer"
+          },
+          "audioFirst": {
+            "type": "boolean"
+          },
+          "frontOnly": {
+            "type": "boolean"
+          },
+          "loop": {
+            "type": "boolean"
+          },
+          "durationSec": {
+            "type": "number"
+          },
+          "stillSec": {
+            "type": "number"
+          },
+          "deinterlace": {
+            "type": "boolean"
+          },
+          "aspect": {
+            "type": "string"
+          },
+          "startSec": {
+            "type": "number"
+          },
+          "startOffset": {
+            "type": "integer"
+          },
+          "startAt": {
+            "type": "number"
+          },
+          "startPts": {
+            "type": "integer"
+          },
+          "hdr": {
+            "type": "boolean",
+            "description": "The picture is high dynamic range; a stream for an ordinary screen tone-maps it."
+          },
+          "pictureHeight": {
+            "type": "integer",
+            "description": "The picture's height in lines, when known."
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "Menu": {
+        "type": "object",
+        "properties": {
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          },
+          "aspect": {
+            "type": "string"
+          },
+          "buttons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "n": {
+                  "type": "integer"
+                },
+                "x1": {
+                  "type": "integer"
+                },
+                "y1": {
+                  "type": "integer"
+                },
+                "x2": {
+                  "type": "integer"
+                },
+                "y2": {
+                  "type": "integer"
+                },
+                "up": {
+                  "type": "integer"
+                },
+                "down": {
+                  "type": "integer"
+                },
+                "left": {
+                  "type": "integer"
+                },
+                "right": {
+                  "type": "integer"
+                },
+                "frames": {
+                  "type": "integer"
+                },
+                "num": {
+                  "type": "integer"
+                },
+                "soundSelect": {
+                  "type": "integer"
+                },
+                "soundPress": {
+                  "type": "integer"
+                },
+                "auto": {
+                  "type": "boolean"
+                },
+                "lit": {
+                  "type": "boolean"
+                },
+                "fps": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "selected": {
+            "type": "integer"
+          },
+          "art": {
+            "type": "integer"
+          },
+          "hasOverlay": {
+            "type": "boolean"
+          },
+          "hasHighlights": {
+            "type": "boolean"
+          },
+          "buttonsFromSec": {
+            "type": "number"
+          },
+          "buttonsUntilSec": {
+            "type": "number"
+          },
+          "forcedAction": {
+            "type": "integer"
+          },
+          "actionAtSec": {
+            "type": "number"
+          },
+          "inTitle": {
+            "type": "boolean"
+          },
+          "popup": {
+            "type": "boolean"
+          },
+          "closed": {
+            "type": "boolean"
+          },
+          "userTimeoutSec": {
+            "type": "number"
+          },
+          "hasSounds": {
+            "type": "boolean"
+          },
+          "inEffect": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "TitleView": {
+        "type": "object",
+        "properties": {
+          "ttn": {
+            "type": "integer"
+          },
+          "chapter": {
+            "type": "integer"
+          },
+          "durationSec": {
+            "type": "number"
+          },
+          "startSec": {
+            "type": "number"
+          },
+          "chapters": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "audio": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Track"
+            }
+          },
+          "subtitles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Track"
+            }
+          },
+          "audioStream": {
+            "type": "integer"
+          },
+          "subtitleStream": {
+            "type": "integer"
+          },
+          "frameW": {
+            "type": "integer"
+          },
+          "frameH": {
+            "type": "integer"
+          },
+          "aspect": {
+            "type": "string"
+          },
+          "forcedStream": {
+            "type": "integer"
+          },
+          "angle": {
+            "type": "integer"
+          },
+          "angles": {
+            "type": "integer"
+          },
+          "locks": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "seek",
+                "chapter",
+                "skip",
+                "pause",
+                "audio",
+                "subtitle",
+                "angle"
+              ]
+            }
+          },
+          "palette": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Track": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "integer"
+          },
+          "language": {
+            "type": "string"
+          },
+          "codec": {
+            "type": "string"
+          },
+          "channels": {
+            "type": "integer"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "external": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SubEvent": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "number"
+          },
+          "end": {
+            "type": "number"
+          },
+          "x": {
+            "type": "integer"
+          },
+          "y": {
+            "type": "integer"
+          },
+          "w": {
+            "type": "integer"
+          },
+          "h": {
+            "type": "integer"
+          },
+          "forced": {
+            "type": "boolean"
+          },
+          "pic": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "halign": {
+            "type": "integer"
+          },
+          "valign": {
+            "type": "integer"
+          },
+          "bold": {
+            "type": "boolean"
+          },
+          "italic": {
+            "type": "boolean"
+          },
+          "outline": {
+            "type": "string",
+            "description": "The text's outline colour, #rrggbb."
+          }
+        }
+      },
+      "Action": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "enum": [
+              "press",
+              "select",
+              "key",
+              "ended",
+              "title",
+              "menu",
+              "resume",
+              "chapter",
+              "audio",
+              "subtitle",
+              "angle",
+              "tick",
+              "pointer"
+            ]
+          },
+          "button": {
+            "type": "integer"
+          },
+          "key": {
+            "enum": [
+              "",
+              "up",
+              "down",
+              "left",
+              "right",
+              "enter",
+              "menu",
+              "title",
+              "resume",
+              "return",
+              "next",
+              "prev",
+              "ok",
+              "select",
+              "root"
+            ]
+          },
+          "ttn": {
+            "type": "integer"
+          },
+          "chapter": {
+            "type": "integer"
+          },
+          "stream": {
+            "type": "integer"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "menu": {
+            "type": "string"
+          },
+          "positionSec": {
+            "type": "number"
+          },
+          "x": {
+            "type": "integer"
+          },
+          "y": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "BdjPoll": {
+        "type": "object",
+        "properties": {
+          "change": {
+            "type": "integer"
+          },
+          "frame": {
+            "type": "boolean"
+          },
+          "presentation": {
+            "$ref": "#/components/schemas/Presentation"
+          },
+          "sounds": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "pause": {
+            "type": "boolean"
+          },
+          "seek": {
+            "type": "number"
+          },
+          "gone": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "fix": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "status",
+          "code"
+        ]
+      },
+      "DiscSettings": {
+        "type": "object",
+        "description": "A disc's own settings, for everyone.",
+        "properties": {
+          "content": {
+            "type": "string",
+            "enum": [
+              "",
+              "movie",
+              "tv"
+            ],
+            "description": "What is on the disc; empty: worked out from the name."
+          },
+          "playMode": {
+            "type": "string",
+            "enum": [
+              "",
+              "menu",
+              "title"
+            ],
+            "description": "When it is inserted; empty: the server default."
+          },
+          "insertFx": {
+            "type": "string",
+            "enum": [
+              "",
+              "on",
+              "off"
+            ],
+            "description": "The insert effect; empty: the server default."
+          }
+        }
+      },
+      "DialogOption": {
+        "type": "object",
+        "required": [
+          "value",
+          "label"
+        ],
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      },
+      "DialogField": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "options"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DialogOption"
+            }
+          }
+        }
+      },
+      "DiscSettingsDialog": {
+        "type": "object",
+        "description": "The Disc settings dialog: its fields and the saved values.",
+        "required": [
+          "title",
+          "editable",
+          "hasMenus",
+          "values",
+          "fields"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "editable": {
+            "type": "boolean"
+          },
+          "hasMenus": {
+            "type": "boolean"
+          },
+          "values": {
+            "$ref": "#/components/schemas/DiscSettings"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DialogField"
+            }
+          }
+        }
+      },
+      "DiscNames": {
+        "type": "object",
+        "description": "An administrator's names for a disc's titles and scenes.",
+        "properties": {
+          "titles": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "A title's name by its number."
+          },
+          "chapters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "description": "A scene's name by title number, then scene number."
+          }
+        }
+      },
+      "NamedScene": {
+        "type": "object",
+        "required": [
+          "n",
+          "name",
+          "placeholder"
+        ],
+        "properties": {
+          "n": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "placeholder": {
+            "type": "string"
+          }
+        }
+      },
+      "NamedTitle": {
+        "type": "object",
+        "required": [
+          "ttn",
+          "label",
+          "name",
+          "placeholder"
+        ],
+        "properties": {
+          "ttn": {
+            "type": "integer"
+          },
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedScene"
+            }
+          }
+        }
+      },
+      "DiscNamesDialog": {
+        "type": "object",
+        "description": "The Name titles and scenes dialog.",
+        "required": [
+          "title",
+          "editable",
+          "bonus",
+          "values"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "editable": {
+            "type": "boolean"
+          },
+          "film": {
+            "$ref": "#/components/schemas/NamedTitle"
+          },
+          "bonus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedTitle"
+            }
+          },
+          "values": {
+            "$ref": "#/components/schemas/DiscNames"
+          }
+        }
+      }
+    },
+    "responses": {
+      "Problem": {
+        "description": "A problem (RFC 9457).",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    }
+  }
+}

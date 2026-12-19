@@ -1,0 +1,28 @@
+[package]
+name = "witty-disc-routes"
+description = "Serves disc sessions from a module: the routes every app's disc player calls, with their limits"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+witty-disc-fs = { path = "../witty-disc-fs" }
+witty-disc-session = { path = "../witty-disc-session" }
+witty = { git = "https://github.com/wittywilla/WittyModule", rev = "3c0665c" }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { version = "1", features = ["rt", "time", "sync"] }
+http-body-util = "0.1"
+getrandom = "0.4"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "time", "sync", "macros", "test-util"] }
+witty-host = { git = "https://github.com/wittywilla/WittyModule", rev = "3c0665c" }
+witty-manifest = { git = "https://github.com/wittywilla/WittyModule", rev = "3c0665c" }
+axum = "0.8"
+tempfile = "3"
+
+[lints]
+workspace = true
