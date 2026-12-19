@@ -23,11 +23,12 @@ use crate::{
     MAX_TRACKS, Result, SECTOR_BYTES, SESSION_GAP, Track,
     cdtext::{crc_ccitt, printable, sheet_text},
     cue::read_sheet,
-    error::{Error, ErrorKind},
+    disc::{folder_of, shown, stem_of},
+    error::Error,
     fs::Src,
     source::plain_file_beside,
 };
-use std::{collections::HashMap, num::IntErrorKind, path::Path};
+use std::{collections::HashMap, path::Path};
 
 /// The bytes in one CD-TEXT pack.
 const PACK_BYTES: usize = 18;
@@ -88,30 +89,17 @@ struct CcdPoint {
     lba: i64,
 }
 
-/// Reads a number the way these files write them: `0x41` or `41`. Like Go's `ParseInt` to 32 bits,
-/// a number out of range still gives its nearest value, with `false`.
-pub(crate) fn ccd_number(s: &str) -> (i64, bool) {
+/// Reads a number the way these files write them: decimal like `41`, or hex like `0x41`. The
+/// format's fields are 32-bit, so anything that doesn't fit one isn't a number.
+pub(crate) fn ccd_number(s: &str) -> Option<i64> {
     let s = s.trim();
-    let (digits, radix) = match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-        Some(rest) => (rest, 16),
-        None => (s, 10),
+    let v = match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        // A sign after the prefix isn't part of a hex number.
+        Some(hex) if !hex.starts_with(['+', '-']) => i64::from_str_radix(hex, 16),
+        Some(_) => return None,
+        None => s.parse(),
     };
-    match i64::from_str_radix(digits, radix) {
-        Ok(v) if v >= i64::from(i32::MIN) && v <= i64::from(i32::MAX) => (v, true),
-        Ok(v) => (
-            if v < 0 {
-                i64::from(i32::MIN)
-            } else {
-                i64::from(i32::MAX)
-            },
-            false,
-        ),
-        Err(e) => match e.kind() {
-            IntErrorKind::PosOverflow => (i64::from(i32::MAX), false),
-            IntErrorKind::NegOverflow => (i64::from(i32::MIN), false),
-            _ => (0, false),
-        },
-    }
+    i32::try_from(v.ok()?).ok().map(i64::from)
 }
 
 /// Reads a line of hex bytes as one CD-TEXT pack. Packs written without their checksum get one,
@@ -220,9 +208,8 @@ impl Disc {
                 section_num = 0;
                 let f: Vec<&str> = name.split_whitespace().collect();
                 if f.len() == 2 {
-                    let (n, ok) = ccd_number(f[1]);
                     section = f[0].to_string();
-                    section_num = if ok { n } else { -1 };
+                    section_num = ccd_number(f[1]).unwrap_or(-1);
                 }
                 if section == "entry" {
                     entry = Some(CcdEntry {
@@ -256,7 +243,8 @@ impl Disc {
                 }
                 "entry" => {
                     let Some(e) = entry.as_mut() else { continue };
-                    let (v, ok) = ccd_number(value);
+                    let parsed = ccd_number(value);
+                    let (v, ok) = (parsed.unwrap_or(0), parsed.is_some());
                     match key.as_str() {
                         "session" => {
                             e.session = v;
@@ -300,8 +288,7 @@ impl Disc {
                     }
                     let t = &mut info[section_num as usize];
                     if key == "mode" {
-                        let (v, ok) = ccd_number(value);
-                        if ok {
+                        if let Some(v) = ccd_number(value) {
                             t.mode = v;
                         }
                         continue;
@@ -310,9 +297,10 @@ impl Disc {
                     if f.len() != 2 || f[0] != "index" {
                         continue;
                     }
-                    let (n, ok1) = ccd_number(f[1]);
-                    let (at, ok2) = ccd_number(value);
-                    if !ok1 || !ok2 || !(0..=99).contains(&n) {
+                    let (Some(n), Some(at)) = (ccd_number(f[1]), ccd_number(value)) else {
+                        continue;
+                    };
+                    if !(0..=99).contains(&n) {
                         continue;
                     }
                     if n == 0 {
@@ -362,10 +350,7 @@ impl Disc {
             });
         }
         if self.tracks.is_empty() {
-            return Err(Error::wrap(
-                ErrorKind::NotCd,
-                "this CloneCD file lists no tracks",
-            ));
+            return Err(Error::not_cd("this CloneCD file lists no tracks"));
         }
         self.tracks.sort_by_key(|t| t.start);
 
@@ -453,18 +438,8 @@ impl Disc {
 
     /// Finds the sectors beside the sheet, by the sheet's own name.
     fn ccd_image(&mut self, path: &Path) -> Result<(Src, i64)> {
-        let dir = match path.parent() {
-            Some(p) if !p.as_os_str().is_empty() => p,
-            _ => Path::new("."),
-        };
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let base = match name.rfind('.') {
-            Some(i) => &name[..i],
-            None => &name,
-        };
+        let dir = folder_of(path);
+        let base = stem_of(path);
         let p = match plain_file_beside(&*self.fs, dir, &format!("{base}.img")) {
             Ok(p) => p,
             Err(e) => match plain_file_beside(&*self.fs, dir, &format!("{base}.bin")) {
@@ -472,12 +447,8 @@ impl Disc {
                 Err(_) => return Err(e),
             },
         };
-        let shown = p
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
         self.file(&p)
-            .map_err(|e| e.context(format!("can't open {shown:?}")))
+            .map_err(|e| e.context(format!("can't open {}", shown(&p))))
     }
 }
 
@@ -487,28 +458,23 @@ mod tests {
 
     #[test]
     fn numbers_are_hex_or_decimal() {
-        assert_eq!(ccd_number("0x41"), (0x41, true));
-        assert_eq!(ccd_number(" 0XA2 "), (0xa2, true));
-        assert_eq!(ccd_number("41"), (41, true));
-        assert_eq!(ccd_number("-150"), (-150, true));
-        assert_eq!(ccd_number("fish"), (0, false));
-        assert_eq!(ccd_number(""), (0, false));
-        assert_eq!(ccd_number("0x"), (0, false));
+        assert_eq!(ccd_number("0x41"), Some(0x41));
+        assert_eq!(ccd_number(" 0XA2 "), Some(0xa2));
+        assert_eq!(ccd_number("41"), Some(41));
+        assert_eq!(ccd_number("-150"), Some(-150));
+        assert_eq!(ccd_number("fish"), None);
+        assert_eq!(ccd_number(""), None);
+        assert_eq!(ccd_number("0x"), None);
+        assert_eq!(ccd_number("0x-5"), None);
     }
 
     #[test]
-    fn numbers_out_of_range_give_their_nearest_value() {
-        assert_eq!(ccd_number("2147483648"), (i64::from(i32::MAX), false));
-        assert_eq!(ccd_number("-2147483649"), (i64::from(i32::MIN), false));
-        assert_eq!(
-            ccd_number("99999999999999999999999"),
-            (i64::from(i32::MAX), false)
-        );
-        assert_eq!(
-            ccd_number("-99999999999999999999999"),
-            (i64::from(i32::MIN), false)
-        );
-        assert_eq!(ccd_number("0xffffffff"), (i64::from(i32::MAX), false));
+    fn numbers_out_of_range_are_not_numbers() {
+        assert_eq!(ccd_number("2147483647"), Some(i64::from(i32::MAX)));
+        assert_eq!(ccd_number("2147483648"), None);
+        assert_eq!(ccd_number("-2147483649"), None);
+        assert_eq!(ccd_number("99999999999999999999999"), None);
+        assert_eq!(ccd_number("0xffffffff"), None);
     }
 
     #[test]

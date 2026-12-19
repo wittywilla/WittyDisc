@@ -3,7 +3,7 @@
 
 //! Data tracks in every image form: their 2048-byte user data read back whatever mode the sectors
 //! are stored in (cooked 2048, raw Mode 1 and Mode 2 at 2352, Mode 2 at 2336, and with subchannel
-//! after each), bare images with no sheet, Alcohol's MDS and MDF for a CD and a DVD, a disc far
+//! after each), bare images with no sheet, MDS and MDF for a CD and a DVD, a disc far
 //! longer than a CD, and a file system read from inside an image by witty-isofs.
 
 use crate::{
@@ -119,7 +119,7 @@ fn check_mode(sheet_name: &str, sheet: &str, label: &str, form: Form, sub: bool)
     );
     let e = Disc::open_audio(Arc::new(StdFs), &p).unwrap_err();
     assert!(
-        e.is(ErrorKind::NoAudio),
+        e.kind() == ErrorKind::NoAudio,
         "{label}: a data disc opened for music: {e}"
     );
 }
@@ -385,7 +385,7 @@ pub(crate) struct MdsTrack {
     pub(crate) extra: Option<(u32, u32)>,
 }
 
-/// An Alcohol descriptor: one session whose blocks are a lead-in entry and the tracks, all
+/// An MDS descriptor: one session whose blocks are a lead-in entry and the tracks, all
 /// stored in the .mdf named after the descriptor.
 pub(crate) fn mds(medium: u16, session_end: u32, tracks: &[MdsTrack]) -> Vec<u8> {
     let blocks = tracks.len() + 1;
@@ -404,7 +404,7 @@ pub(crate) fn mds(medium: u16, session_end: u32, tracks: &[MdsTrack]) -> Vec<u8>
     b[session + 10] = blocks as u8;
     b[session + 11] = 1;
     b[session + 20..session + 24].copy_from_slice(&(track0 as u32).to_le_bytes());
-    b[track0 + 4] = 0xa0; // the lead-in entry comes first, as Alcohol writes it
+    b[track0 + 4] = 0xa0; // the lead-in entry comes first, as the format writes it
     for (i, t) in tracks.iter().enumerate() {
         let at = track0 + (i + 1) * 80;
         b[at] = t.mode;
@@ -430,7 +430,7 @@ pub(crate) fn mds(medium: u16, session_end: u32, tracks: &[MdsTrack]) -> Vec<u8>
 
 #[cfg(feature = "audio")]
 #[test]
-fn an_alcohol_cd_with_audio_and_data_opens_through_either_file() {
+fn an_mds_cd_with_audio_and_data_opens_through_either_file() {
     use super::util::tone;
     use crate::{SECTOR_BYTES, Stream};
     let dir = tempfile::tempdir().unwrap();
@@ -544,7 +544,7 @@ fn a_file_system_reads_from_inside_any_image() {
         b"FILE \"v.bin\" BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:00\n",
     ));
     assert_eq!(read_hello(d, 1), b"hello", "Mode 2 BIN/CUE");
-    // An Alcohol DVD: one 2048-byte track and no extra block; the session's end gives its length.
+    // An MDS DVD: one 2048-byte track and no extra block; the session's end gives its length.
     write(dir.path(), "dvd.mdf", &iso);
     let n = (iso.len() / U) as u32;
     let desc = mds(
@@ -562,7 +562,7 @@ fn a_file_system_reads_from_inside_any_image() {
     );
     let d = open_any(&write(dir.path(), "dvd.mds", &desc));
     assert_eq!(d.tracks[0].end, i64::from(n));
-    assert_eq!(read_hello(d, 1), b"hello", "Alcohol DVD");
+    assert_eq!(read_hello(d, 1), b"hello", "MDS DVD");
     // A bare ISO.
     let d = open_any(&write(dir.path(), "plain.iso", &iso));
     assert_eq!(read_hello(d, 1), b"hello", "bare ISO");

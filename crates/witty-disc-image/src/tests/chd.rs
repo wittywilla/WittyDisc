@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Ported from chd_test.go.
+//! CHD images: the codecs, the map, the metadata and what is refused.
 
 use crate::{
     Disc, ErrorKind, SAMPLE_BYTES, SECTOR_BYTES, SECTOR_SAMPLES, Stream,
@@ -350,7 +350,7 @@ fn chd_refusals() {
         let dir = tempfile::tempdir().unwrap();
         let p = chd_write(dir.path(), "x.chd", &img.build());
         match Disc::open_audio(Arc::new(StdFs), &p) {
-            Err(e) if e.is(want) => {}
+            Err(e) if e.kind() == want => {}
             other => panic!("{name}: err = {:?}, want {want:?}", other.err()),
         }
     }
@@ -358,7 +358,7 @@ fn chd_refusals() {
         let dir = tempfile::tempdir().unwrap();
         let r = Disc::open(Arc::new(StdFs), &chd_write(dir.path(), "x.chd", &junk));
         assert!(
-            matches!(&r, Err(e) if e.is(ErrorKind::NotCd)),
+            matches!(&r, Err(e) if e.kind() == ErrorKind::NotCd),
             "junk: err = {:?}",
             r.err()
         );
@@ -384,7 +384,7 @@ fn chd_with_parent_is_refused() {
     b[104] = 1;
     let r = Disc::open(Arc::new(StdFs), &chd_write(dir.path(), "child.chd", &b));
     assert!(
-        matches!(&r, Err(e) if e.is(ErrorKind::Unsupported)),
+        matches!(&r, Err(e) if e.kind() == ErrorKind::Unsupported),
         "err = {:?}",
         r.err()
     );
@@ -656,7 +656,7 @@ fn chdman_zstd_is_refused() {
     }
     let r = Disc::open(Arc::new(StdFs), &out);
     assert!(
-        matches!(&r, Err(e) if e.is(ErrorKind::Unsupported) && e.to_string().contains("cdzs")),
+        matches!(&r, Err(e) if e.kind() == ErrorKind::Unsupported && e.to_string().contains("cdzs")),
         "err = {:?}",
         r.err()
     );

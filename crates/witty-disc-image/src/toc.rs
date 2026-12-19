@@ -20,6 +20,7 @@ use crate::{
     SAMPLE_BYTES, SECTOR_BYTES, SECTOR_SAMPLES, Text, Track,
     cdtext::{printable, sheet_text},
     cue::{capitalize, parse_msf, read_sheet, same_name_audio},
+    disc::{folder_of, name_of},
     error::{Error, ErrorKind},
     source::{AudioFile, plain_file_beside},
 };
@@ -755,10 +756,7 @@ impl Disc {
         self.format = "toc".into();
         let tracks = self.parse_toc(&sheet_text(&raw));
         if tracks.is_empty() {
-            return Err(Error::wrap(
-                ErrorKind::NotCd,
-                "this TOC file lists no tracks",
-            ));
+            return Err(Error::not_cd("this TOC file lists no tracks"));
         }
 
         // What each file is, once however many pieces name it.
@@ -771,10 +769,7 @@ impl Disc {
             }
         }
         let only_one_file = names.len() == 1;
-        let dir = match path.parent() {
-            Some(p) if !p.as_os_str().is_empty() => p,
-            _ => Path::new("."),
-        };
+        let dir = folder_of(path);
         let mut opened: HashMap<(String, bool), Option<AudioFile>> = HashMap::new();
         let mut first_err: Option<Error> = None;
         for t in &tracks {
@@ -790,11 +785,7 @@ impl Disc {
                     && let Some(q) = same_name_audio(&*self.fs, path)
                 {
                     // A renamed rip: the sheet's only file under another name.
-                    let base = q
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    at = plain_file_beside(&*self.fs, dir, &base);
+                    at = plain_file_beside(&*self.fs, dir, &name_of(&q));
                 }
                 let at = match at {
                     Ok(a) => a,
@@ -811,7 +802,7 @@ impl Disc {
                         opened.insert(key, Some(af));
                     }
                     Err(e) => {
-                        if e.is(ErrorKind::Unsupported) {
+                        if e.kind() == ErrorKind::Unsupported {
                             return Err(e);
                         }
                         self.warn("missing-file", capitalize(&e.to_string()));

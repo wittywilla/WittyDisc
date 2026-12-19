@@ -7,11 +7,12 @@
 //! beside itself, and a damaged image gives a smaller disc or a clear error, never a crash.
 
 use crate::{
-    Disc, Error, ErrorKind, Extent, FRAMES_PER_SECOND, MAX_DISC_SECTORS, MAX_INDEXES, MAX_SECTORS,
-    MAX_TRACKS, Result, SECTOR_BYTES, Text, Track, Warning,
+    Disc, Error, Extent, FRAMES_PER_SECOND, MAX_DISC_SECTORS, MAX_INDEXES, MAX_SECTORS, MAX_TRACKS,
+    Result, SECTOR_BYTES, Text, Track, Warning,
     fs::{Fs, Src},
 };
 use std::{
+    borrow::Cow,
     collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
@@ -21,18 +22,15 @@ use std::{
 /// .bin may be one too, which only opening them tells.
 pub fn is_image_name(name: &str) -> bool {
     matches!(
-        ext_of_str(name).to_lowercase().as_str(),
-        ".cue" | ".toc" | ".ccd" | ".nrg" | ".chd" | ".mds"
+        ext_lower(Path::new(name)).as_str(),
+        "cue" | "toc" | "ccd" | "nrg" | "chd" | "mds"
     )
 }
 
 /// Whether a file with this name might be a bare image with no sheet (.iso .img .bin): sectors of
 /// data, or CD audio.
 pub fn may_be_raw(name: &str) -> bool {
-    matches!(
-        ext_of_str(name).to_lowercase().as_str(),
-        ".iso" | ".img" | ".bin"
-    )
+    matches!(ext_lower(Path::new(name)).as_str(), "iso" | "img" | "bin")
 }
 
 /// The first of these that is there and isn't a folder.
@@ -43,58 +41,36 @@ pub(crate) fn first_existing(fs: &dyn Fs, paths: &[PathBuf]) -> Option<PathBuf> 
         .cloned()
 }
 
-/// Go's `filepath.Ext` of a name: from the last dot of its last part, dot included, or "".
-pub(crate) fn ext_of_str(name: &str) -> &str {
-    let last = name
-        .rfind(['/', std::path::MAIN_SEPARATOR])
-        .map_or(0, |i| i + 1);
-    match name[last..].rfind('.') {
-        Some(i) => &name[last + i..],
-        None => "",
-    }
-}
-
-/// Go's `filepath.Ext` of a path.
-pub(crate) fn ext_of(path: &Path) -> String {
-    path.file_name()
-        .map(|n| ext_of_str(&n.to_string_lossy()).to_string())
+/// A path's extension in lower case, without the dot: "" when it has none.
+pub(crate) fn ext_lower(path: &Path) -> String {
+    path.extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default()
 }
 
-/// The path with its extension swapped for `ext`: Go's `strings.TrimSuffix(path,
-/// filepath.Ext(path)) + ext`.
-pub(crate) fn with_ext(path: &Path, ext: &str) -> PathBuf {
-    let name = path
-        .file_name()
+/// A path's last part as text.
+pub(crate) fn name_of(path: &Path) -> Cow<'_, str> {
+    path.file_name()
+        .map_or(Cow::Borrowed(""), |n| n.to_string_lossy())
+}
+
+/// A path's last part without its extension, as text.
+pub(crate) fn stem_of(path: &Path) -> String {
+    path.file_stem()
         .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let stem = &name[..name.len() - ext_of_str(&name).len()];
-    path.with_file_name(format!("{stem}{ext}"))
+        .unwrap_or_default()
 }
 
-/// Go's `filepath.Base`: the last part of a path.
-pub(crate) fn base_name(path: &Path) -> String {
-    match path.file_name() {
-        Some(n) => n.to_string_lossy().into_owned(),
-        None => {
-            let s = path.to_string_lossy().into_owned();
-            if s.is_empty() { ".".into() } else { s }
-        }
-    }
+/// The folder a path is in. A bare name is in ".", as an empty path can't be opened or listed.
+pub(crate) fn folder_of(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
 }
 
-/// Go's `filepath.Dir`: the folder a path is in, "." for a bare name.
-pub(crate) fn dir_of(path: &Path) -> PathBuf {
-    match path.parent() {
-        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
-        Some(_) => PathBuf::from("."),
-        None => path.to_path_buf(),
-    }
-}
-
-/// A name in quotes, as Go's `%q` writes it.
-pub(crate) fn quote(s: &str) -> String {
-    format!("{s:?}")
+/// A file's name in quotes, for a message.
+pub(crate) fn shown(path: &Path) -> String {
+    format!("{:?}", name_of(path))
 }
 
 impl Disc {
@@ -130,50 +106,45 @@ impl Disc {
             .stat(path)
             .map_err(|e| Error::from(e).context("can't read this disc image"))?;
         if meta.is_dir {
-            return Err(Error::bare(ErrorKind::NotCd));
+            return Err(Error::not_cd(""));
         }
         let mut d = Disc::new(fs.clone(), path);
-        match ext_of(path).to_lowercase().as_str() {
-            ".cue" => d.read_cue(path)?,
-            ".toc" => d.read_toc_file(path)?,
-            ".ccd" => d.read_ccd(path)?,
-            ".nrg" => d.read_nrg(path)?,
-            ".chd" => d.read_chd(path)?,
-            ".mds" => d.read_mds(path)?,
-            ".mdf" => {
-                // Alcohol's sheet is the .mds beside it; the .mdf alone is bare sectors
+        match ext_lower(path).as_str() {
+            "cue" => d.read_cue(path)?,
+            "toc" => d.read_toc_file(path)?,
+            "ccd" => d.read_ccd(path)?,
+            "nrg" => d.read_nrg(path)?,
+            "chd" => d.read_chd(path)?,
+            "mds" => d.read_mds(path)?,
+            "mdf" => {
+                // The sheet is the .mds beside it; the .mdf alone is bare sectors
                 match first_existing(
                     fs.as_ref(),
-                    &[with_ext(path, ".mds"), with_ext(path, ".MDS")],
+                    &[path.with_extension("mds"), path.with_extension("MDS")],
                 ) {
                     Some(sheet) => return Disc::open(fs, &sheet),
                     None => d.read_bare(path)?,
                 }
             }
-            ".iso" | ".img" | ".bin" => {
-                let siblings = [
-                    with_ext(path, ".ccd"),
-                    with_ext(path, ".cue"),
-                    with_ext(path, ".toc"),
-                    with_ext(path, ".mds"),
-                ];
+            "iso" | "img" | "bin" => {
+                let siblings = ["ccd", "cue", "toc", "mds"].map(|e| path.with_extension(e));
                 if let Some(sibling) = first_existing(fs.as_ref(), &siblings) {
                     return Disc::open(fs, &sibling);
                 }
                 d.read_bare(path)?;
             }
-            _ => return Err(Error::bare(ErrorKind::NotCd)),
+            _ => return Err(Error::not_cd("")),
         }
         d.finish()?;
         Ok(d)
     }
 
     /// Reads a disc image for its music: as [`Disc::open`], but a disc with no audio tracks is a
-    /// [`ErrorKind::NoAudio`] error.
+    /// [`Error::NoAudio`] error.
     pub fn open_audio(fs: Arc<dyn Fs>, path: &Path) -> Result<Disc> {
         let d = Disc::open(fs, path)?;
         if d.audio_tracks().is_empty() {
-            return Err(Error::bare(ErrorKind::NoAudio));
+            return Err(Error::NoAudio);
         }
         Ok(d)
     }
@@ -214,10 +185,7 @@ impl Disc {
         }
         let meta = self.fs.stat(path)?;
         if !meta.is_file {
-            return Err(Error::other(format!(
-                "{} isn't a file",
-                quote(&base_name(path))
-            )));
+            return Err(Error::other(format!("{} isn't a file", shown(path))));
         }
         let src = self.fs.open(path)?;
         self.files
@@ -337,8 +305,7 @@ impl Disc {
             );
         }
         if self.tracks.is_empty() {
-            return Err(Error::wrap(
-                ErrorKind::NotCd,
+            return Err(Error::not_cd(
                 "its table of contents lists no usable tracks",
             ));
         }

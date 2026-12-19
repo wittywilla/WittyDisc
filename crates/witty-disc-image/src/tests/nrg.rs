@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! `nrg_test.go`.
+//! Nero images: footers, chunks, cues, tracks and CD-TEXT.
 
 use super::tocfile::{
     check_layout, fmt_has_warning, fmt_make_packs, fmt_open, fmt_tone, fmt_write, whole_disc,
@@ -489,7 +489,7 @@ fn nrg_damage() {
     let good = nrg_disc_image(&fmt_tone(0, 800, 440.0), false);
     let not_cd = |what: &str, img: &[u8]| {
         let e = fmt_open(&fmt_write(p, "bad.nrg", img)).unwrap_err();
-        assert!(e.is(ErrorKind::NotCd), "{what}: err = {e}");
+        assert!(e.kind() == ErrorKind::NotCd, "{what}: err = {e}");
     };
 
     // Cut anywhere, the footer is gone and that is said plainly.
@@ -683,12 +683,12 @@ fn nrg_damage() {
     let mut data = NrgBuilder::new(pcm.clone());
     data.chunk("DAOX", &dao(true, "", 1, 1, &[dt("", 2048, 0, 0, 0, lim)]));
     let e = fmt_open(&fmt_write(p, "data.nrg", &data.bytes())).unwrap_err();
-    assert!(e.is(ErrorKind::NoAudio), "err = {e}");
+    assert!(e.kind() == ErrorKind::NoAudio, "err = {e}");
     // A cue table saying audio over sectors too small for it can't be played.
     let mut small = NrgBuilder::new(pcm.clone());
     small
         .chunk("CUEX", &cuex(&[ce(1, 1, 1, 0)]))
         .chunk("DAOX", &dao(true, "", 1, 1, &[dt("", 2048, 7, 0, 0, lim)]));
     let e = fmt_open(&fmt_write(p, "small.nrg", &small.bytes())).unwrap_err();
-    assert!(e.is(ErrorKind::NoAudio), "err = {e}");
+    assert!(e.kind() == ErrorKind::NoAudio, "err = {e}");
 }

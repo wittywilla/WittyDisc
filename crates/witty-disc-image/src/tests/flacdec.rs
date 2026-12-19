@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! flacdec_test.go: the FLAC decoder and encoder, ported. Owner: FLAC.
+//! The FLAC decoder and encoder. Owner: FLAC.
 #![allow(dead_code)]
 
 use crate::{
@@ -27,7 +27,7 @@ const SB: usize = SAMPLE_BYTES as usize;
 const SECTOR: usize = SECTOR_BYTES as usize;
 const SECTOR_S: usize = SECTOR_SAMPLES as usize;
 
-/// A small deterministic generator, in place of Go's PCG.
+/// A small deterministic generator.
 struct Rng(u64);
 
 impl Rng {
@@ -73,7 +73,7 @@ fn int_tone(start: i64, sectors: usize) -> Vec<u8> {
     out
 }
 
-/// wittycd_test.go's tone, kept here so as not to clash with the core's.
+/// A continuous tone, kept here so as not to clash with the core's.
 fn flac_tone(start: i64, sectors: usize, freq: f64) -> Vec<u8> {
     use std::f64::consts::PI;
     let mut out = vec![0u8; sectors * SECTOR];
@@ -88,7 +88,7 @@ fn flac_tone(start: i64, sectors: usize, freq: f64) -> Vec<u8> {
     out
 }
 
-/// wittycd_test.go's write.
+/// Writes a file and gives its path.
 fn flac_write(dir: &Path, name: &str, b: &[u8]) -> PathBuf {
     let p = dir.join(name);
     std::fs::write(&p, b).unwrap();
@@ -295,7 +295,7 @@ fn flac_refuses_what_is_not_cd_audio() {
         bad[18..26].copy_from_slice(&change(v).to_be_bytes());
         let len = bad.len() as i64;
         match new_flac_source(Arc::new(bad), len) {
-            Err(e) => assert!(e.is(ErrorKind::Unsupported), "{name}: err = {e}"),
+            Err(e) => assert!(e.kind() == ErrorKind::Unsupported, "{name}: err = {e}"),
             Ok(_) => panic!("{name}: opened"),
         }
     }

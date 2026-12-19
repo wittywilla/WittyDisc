@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! `ccd_test.go`.
+//! CloneCD images: sections, entries, CD-TEXT, sessions and the image file beside the sheet.
 
 use super::tocfile::{
     check_layout, fmt_has_warning, fmt_make_packs, fmt_open, fmt_tone, fmt_write, whole_disc,
@@ -341,7 +341,7 @@ Entry 1=80
             &pcm,
         );
         let e = fmt_open(&fmt_write(dir.path(), name, sheet)).unwrap_err();
-        assert!(e.is(ErrorKind::NotCd), "{name}: err = {e}");
+        assert!(e.kind() == ErrorKind::NotCd, "{name}: err = {e}");
     }
     assert!(
         fmt_open(&fmt_write(dir.path(), "alone.ccd", three.as_bytes())).is_err(),
@@ -359,5 +359,5 @@ Entry 1=80
         ccd_entry_text(0, 1, 1, 4, 0).as_bytes(),
     ))
     .unwrap_err();
-    assert!(e.is(ErrorKind::NoAudio), "err = {e}");
+    assert!(e.kind() == ErrorKind::NoAudio, "err = {e}");
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! audit_test.go.
+//! Safety checks: a sheet can't reach outside its folder, and hostile audio headers are refused.
 
 use crate::{
     ErrorKind,
@@ -106,7 +106,8 @@ fn aiff_must_be_cd_audio() {
             }
         } else {
             assert!(
-                got.as_ref().is_err_and(|e| e.is(ErrorKind::Unsupported)),
+                got.as_ref()
+                    .is_err_and(|e| e.kind() == ErrorKind::Unsupported),
                 "{name}: {:?}",
                 got.err()
             );
@@ -159,8 +160,8 @@ fn resolve_beside_other_sound_extension() {
     );
     // Not for a file that isn't sound: a sheet's data file stays what it says.
     let err = resolve_beside(&StdFs, dir.path(), "Album.bin").unwrap_err();
-    assert!(err.is(ErrorKind::Missing), "Album.bin: {err}");
+    assert!(err.kind() == ErrorKind::Missing, "Album.bin: {err}");
     let err = resolve_beside(&StdFs, dir.path(), "Other.wav").unwrap_err();
-    assert!(err.is(ErrorKind::Missing), "Other.wav: {err}");
+    assert!(err.kind() == ErrorKind::Missing, "Other.wav: {err}");
     let _ = Path::new("");
 }

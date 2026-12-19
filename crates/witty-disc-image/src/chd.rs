@@ -12,9 +12,10 @@
 //! frames is big-endian whatever the machine.
 
 use crate::{
-    Disc, Error, ErrorKind, Extent, MAX_DISC_SECTORS, MAX_TRACKS, Result, SECTOR_BYTES, Track,
+    Disc, Error, Extent, MAX_DISC_SECTORS, MAX_TRACKS, Result, SECTOR_BYTES, Track,
     bits::FlacBits,
     cdtext::printable,
+    disc::{shown, stem_of},
     fs::{ReadAt, Src},
     lzma::LzmaDecoder,
 };
@@ -199,13 +200,9 @@ fn be16(b: &[u8], at: usize) -> u16 {
 impl Disc {
     pub(crate) fn read_chd(&mut self, path: &Path) -> Result<()> {
         self.format = "chd".into();
-        let base = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
         let (f, size) = self
             .file(path)
-            .map_err(|e| e.context(format!("can't read {base:?}")))?;
+            .map_err(|e| e.context(format!("can't read {}", shown(path))))?;
         let mut c = open_chd(f, size)?;
         let tracks = c.read_tracks()?;
         c.read_map()?;
@@ -214,10 +211,7 @@ impl Disc {
             self.warn("truncated", "This image is shorter than its map says, so some of its audio will play as silence.".into());
         }
         self.layout_chd(Arc::new(c), &tracks);
-        self.text.title = match base.rfind('.') {
-            Some(i) => base[..i].to_string(),
-            None => base,
-        };
+        self.text.title = stem_of(path);
         Ok(())
     }
 
@@ -373,25 +367,16 @@ pub(crate) fn open_chd(r: Src, size: i64) -> Result<ChdFile> {
     let mut h = [0u8; HEADER_BYTES];
     let n = r.read_at(&mut h, 0).map_err(read_error)?;
     if n < 16 || &h[..8] != b"MComprHD" {
-        return Err(Error::wrap(
-            ErrorKind::NotCd,
-            "this .chd file isn't really a CHD image",
-        ));
+        return Err(Error::not_cd("this .chd file isn't really a CHD image"));
     }
     let v = be32(&h, 12);
     if v != 5 {
-        return Err(Error::wrap(
-            ErrorKind::Unsupported,
-            format!(
-                "it is a version {v} CHD and only version 5 is read. Running chdman's copy command on it makes a version 5 file"
-            ),
-        ));
+        return Err(Error::unsupported(format!(
+            "it is a version {v} CHD and only version 5 is read. Running chdman's copy command on it makes a version 5 file"
+        )));
     }
     if n < HEADER_BYTES || be32(&h, 8) != HEADER_BYTES as u32 {
-        return Err(Error::wrap(
-            ErrorKind::NotCd,
-            "this CHD image's header is damaged",
-        ));
+        return Err(Error::not_cd("this CHD image's header is damaged"));
     }
     let mut codecs = [0u32; 4];
     for (i, c) in codecs.iter_mut().enumerate() {
@@ -403,10 +388,7 @@ pub(crate) fn open_chd(r: Src, size: i64) -> Result<ChdFile> {
     let hunk = be32(&h, 56);
     let unit = be32(&h, 60);
     if map_off >= size as u64 || meta_off >= size as u64 {
-        return Err(Error::wrap(
-            ErrorKind::NotCd,
-            "this CHD image's header is damaged",
-        ));
+        return Err(Error::not_cd("this CHD image's header is damaged"));
     }
     let mut c = ChdFile {
         r,
@@ -505,19 +487,16 @@ impl ChdFile {
         }
         if tracks.is_empty() {
             if gdrom {
-                return Err(Error::wrap(
-                    ErrorKind::Unsupported,
+                return Err(Error::unsupported(
                     "this is an image of a GD-ROM rather than a CD",
                 ));
             }
-            return Err(Error::wrap(
-                ErrorKind::NotCd,
+            return Err(Error::not_cd(
                 "this CHD image lists no CD tracks, so it holds a hard disk or something else",
             ));
         }
         if self.hunk_bytes == 0 {
-            return Err(Error::wrap(
-                ErrorKind::NotCd,
+            return Err(Error::not_cd(
                 "this CHD image's sizes don't make sense for a CD",
             ));
         }
@@ -545,19 +524,15 @@ impl ChdFile {
         for e in &self.entries {
             let k = e.kind;
             if k == PARENT || k == ZERO && self.has_parent {
-                return Err(Error::wrap(
-                    ErrorKind::Unsupported,
+                return Err(Error::unsupported(
                     "this CHD image only holds its changes from another image, called its parent, and only complete images are read",
                 ));
             }
             if k <= TYPE3 && !known_codec(self.codecs[usize::from(k)]) {
-                return Err(Error::wrap(
-                    ErrorKind::Unsupported,
-                    format!(
-                        "this CHD image uses the {} compression, which isn't read here. Running chdman's copy command with -c cdlz,cdzl,cdfl makes a file it can",
-                        codec_name(self.codecs[usize::from(k)])
-                    ),
-                ));
+                return Err(Error::unsupported(format!(
+                    "this CHD image uses the {} compression, which isn't read here. Running chdman's copy command with -c cdlz,cdzl,cdfl makes a file it can",
+                    codec_name(self.codecs[usize::from(k)])
+                )));
             }
         }
         let n = MIN_CACHE.max(CACHE_BYTES / self.hunk_bytes);
@@ -571,10 +546,7 @@ impl ChdFile {
     fn read_plain_map(&mut self) -> Result<()> {
         let need = self.hunks as i64 * 4;
         if need > self.size - self.map_off {
-            return Err(Error::wrap(
-                ErrorKind::NotCd,
-                "this CHD image's map is cut short",
-            ));
+            return Err(Error::not_cd("this CHD image's map is cut short"));
         }
         let mut b = vec![0u8; need as usize];
         self.r
@@ -611,10 +583,7 @@ impl ChdFile {
             .read_at(&mut h, self.map_off as u64)
             .map_err(read_error)?;
         if n < 16 {
-            return Err(Error::wrap(
-                ErrorKind::NotCd,
-                "this CHD image's map is cut short",
-            ));
+            return Err(Error::not_cd("this CHD image's map is cut short"));
         }
         let map_bytes = be32(&h, 0);
         let first = u64::from(be16(&h, 4)) << 32 | u64::from(be32(&h, 6));
@@ -732,7 +701,7 @@ impl ChdFile {
 }
 
 fn bad_map() -> Error {
-    Error::wrap(ErrorKind::NotCd, "this CHD image's map is damaged")
+    Error::not_cd("this CHD image's map is damaged")
 }
 
 fn known_codec(id: u32) -> bool {

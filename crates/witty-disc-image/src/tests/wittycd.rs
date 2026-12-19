@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! wittycd_test.go, and the old server's rows on discs (BIM-234 to 237 and 240).
+//! Cue sheets and the discs built from them: tracks, indexes, gaps, CD-TEXT, ids and streams.
 
 use super::util::*;
 use crate::{
@@ -342,7 +342,7 @@ fn mixed_mode_and_extra() {
         b"FILE \"m.bin\" BINARY\nTRACK 01 MODE1/2352\nINDEX 01 00:00:00\n",
     );
     let err = open(&cue2).unwrap_err();
-    assert!(err.is(ErrorKind::NoAudio), "err = {err}");
+    assert!(err.kind() == ErrorKind::NoAudio, "err = {err}");
 }
 
 #[test]
@@ -392,7 +392,7 @@ fn wav_that_is_not_cd_audio_is_refused() {
         b"FILE \"a.wav\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n",
     );
     let err = open(&cue).unwrap_err();
-    assert!(err.is(ErrorKind::Unsupported), "err = {err}");
+    assert!(err.kind() == ErrorKind::Unsupported, "err = {err}");
 }
 
 #[test]
@@ -499,7 +499,7 @@ fn raw_audio_image() {
     data[16 * 2048..16 * 2048 + 6].copy_from_slice(b"\x01CD001");
     let iso = write(dir.path(), "data.iso", &data);
     let err = open(&iso).unwrap_err();
-    assert!(err.is(ErrorKind::NoAudio), "err = {err}");
+    assert!(err.kind() == ErrorKind::NoAudio, "err = {err}");
     let d = crate::Disc::open(std::sync::Arc::new(crate::fs::StdFs), &iso).unwrap();
     assert!(
         d.format == "iso" && d.tracks.len() == 1 && !d.tracks[0].audio,
@@ -508,10 +508,10 @@ fn raw_audio_image() {
     // Noise of the right size isn't either.
     let data = XorShift::new(12).bytes(900 * SB);
     let err = open(&write(dir.path(), "rand.bin", &data)).unwrap_err();
-    assert!(err.is(ErrorKind::NotCd), "err = {err}");
+    assert!(err.kind() == ErrorKind::NotCd, "err = {err}");
     // Wrong size.
     let err = open(&write(dir.path(), "short.iso", &[0u8; 100])).unwrap_err();
-    assert!(err.is(ErrorKind::NotCd), "err = {err}");
+    assert!(err.kind() == ErrorKind::NotCd, "err = {err}");
 }
 
 #[test]

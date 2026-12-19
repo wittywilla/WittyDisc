@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Alcohol's MDS descriptor with its MDF image: a CD (audio, data or both) or a DVD.
+//! An MDS descriptor with its MDF image: a CD (audio, data or both) or a DVD.
 //!
 //! The descriptor is little-endian binary: a header that points at session blocks, each pointing
 //! at its track blocks (lead-in entries among them), each pointing at an extra block (pregap and
@@ -10,9 +10,9 @@
 //! make a reader loop for long.
 
 use crate::{
-    Disc, Error, ErrorKind, Extent, MAX_DISC_SECTORS, MAX_TRACKS, Result, Track,
+    Disc, Error, Extent, MAX_DISC_SECTORS, MAX_TRACKS, Result, Track,
     cue::read_sheet,
-    disc::{base_name, quote, with_ext},
+    disc::{folder_of, shown, stem_of},
     source::resolve_beside,
 };
 use std::path::Path;
@@ -85,12 +85,9 @@ impl Disc {
     pub(crate) fn read_mds(&mut self, path: &Path) -> Result<()> {
         self.format = "mds".into();
         let b = read_sheet(self.fs.as_ref(), path)?;
-        let damaged = || Error::wrap(ErrorKind::NotCd, "this MDS file is damaged");
+        let damaged = || Error::not_cd("this MDS file is damaged");
         if b.len() < HEADER_BYTES || &b[..16] != SIGNATURE {
-            return Err(Error::wrap(
-                ErrorKind::NotCd,
-                "this .mds file isn't an Alcohol descriptor",
-            ));
+            return Err(Error::not_cd("this .mds file isn't a disc descriptor"));
         }
         let dvd = le16(&b, 18).ok_or_else(damaged)? >= FIRST_DVD_TYPE;
         let sessions = usize::from(le16(&b, 20).ok_or_else(damaged)?);
@@ -98,7 +95,7 @@ impl Disc {
             return Err(damaged());
         }
         let first_session = le32(&b, 80).ok_or_else(damaged)?;
-        let dir = path.parent().unwrap_or(Path::new("."));
+        let dir = folder_of(path);
         let mut lost = 0;
         for s in 0..sessions {
             let at = first_session
@@ -166,14 +163,13 @@ impl Disc {
                     lost += 1;
                     continue;
                 };
-                let file = if name.starts_with("*.") {
-                    with_ext(path, &name[1..])
-                } else {
-                    resolve_beside(self.fs.as_ref(), dir, &name)?
+                let file = match name.strip_prefix("*.") {
+                    Some(ext) => path.with_extension(ext),
+                    None => resolve_beside(self.fs.as_ref(), dir, &name)?,
                 };
                 let (src, size) = self
                     .file(&file)
-                    .map_err(|e| e.context(format!("can't read {}", quote(&base_name(&file)))))?;
+                    .map_err(|e| e.context(format!("can't read {}", shown(&file))))?;
                 let have = (size - offset as i64).max(0) / stored;
                 let audio = mode == "AUDIO";
                 self.add_extent(Extent {
@@ -212,13 +208,9 @@ impl Disc {
             self.warn("bad-tracks", format!("{lost} tracks in this MDS file made no sense or aren't read, and were left out."));
         }
         if self.tracks.is_empty() {
-            return Err(Error::wrap(
-                ErrorKind::NotCd,
-                "this MDS file lists no tracks",
-            ));
+            return Err(Error::not_cd("this MDS file lists no tracks"));
         }
-        let name = base_name(path);
-        self.text.title = name[..name.len() - crate::disc::ext_of_str(&name).len()].to_string();
+        self.text.title = stem_of(path);
         Ok(())
     }
 }
