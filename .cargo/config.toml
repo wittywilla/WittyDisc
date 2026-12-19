@@ -1,0 +1,7 @@
+# Windows programs (witty-cd-drive) carry their C runtime inside them, so a Windows PC with nothing
+# installed runs them: without this they need VCRUNTIME140.dll from the Visual C++ Redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

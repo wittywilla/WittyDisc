@@ -1,0 +1,32 @@
+[package]
+name = "witty-cd-drive"
+description = "The native helper for optical drives: libcdio and paranoia on Linux and macOS, the system's own calls on Windows, answering witty-disc-drive's messages on its stdin and stdout"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "witty-cd-drive"
+path = "src/main.rs"
+
+[dependencies]
+witty-disc-drive = { path = "../witty-disc-drive" }
+witty-disc-wire = { path = "../witty-disc-wire" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Diagnostics_Debug"] }
+
+[build-dependencies]
+cc = "1"
+pkg-config = "0.3"
+
+[dev-dependencies]
+tempfile = "3"
+
+# Native code is this crate's job: the rest of the workspace forbids unsafe code, and here it is
+# kept to the FFI and system-call modules.
+[lints.rust]
+missing_docs = "warn"
