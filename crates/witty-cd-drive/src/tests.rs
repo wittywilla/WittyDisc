@@ -114,7 +114,7 @@ fn data_disc(dir: &Path, sectors: u32) -> (String, Vec<u8>) {
     let (mut raw, mut data) = (Vec::new(), Vec::new());
     for lsn in 0..sectors {
         let lba = lsn + 150;
-        let bcd = |v: u32| ((v / 10) << 4 | v % 10) as u8;
+        let bcd = |v: u32| (((v / 10) << 4) | (v % 10)) as u8;
         raw.extend_from_slice(&[
             0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0,
         ]);
