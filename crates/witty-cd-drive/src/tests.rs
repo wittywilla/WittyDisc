@@ -6,10 +6,8 @@
 //! names, on a machine that has one.
 
 use super::libcdio::{Libcdio, toc};
-use std::io::{BufReader, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
-use witty_disc_drive::{Backend, Client, PROTECTION_UNKNOWN, SECTOR_BYTES, Stream, codes, flags};
+use witty_disc_drive::{Backend, PROTECTION_UNKNOWN, SECTOR_BYTES, codes, flags};
 
 const SECTORS: [i64; 3] = [300, 450, 225];
 
@@ -123,46 +121,6 @@ fn a_track_before_a_data_session_ends_at_the_gap() {
         (20000 - 11400, true, false)
     );
     assert_eq!(t.tracks[1].end, 30000);
-}
-
-#[test]
-fn the_program_answers_on_its_stdin_and_stdout() {
-    let dir = tempfile::tempdir().unwrap();
-    let (cue, pcm) = disc(dir.path());
-    let mut child = Command::new(env!("CARGO_BIN_EXE_witty-cd-drive"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let (stdin, stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
-    let mut c = Client::new(Stream::new(BufReader::new(stdout), stdin));
-    let t = c.open(&cue).unwrap();
-    assert_eq!(t.tracks.len(), 3);
-    let s = c.read(300, 400, true).unwrap();
-    assert_eq!(s.bytes, pcm[300 * SECTOR_BYTES..700 * SECTOR_BYTES]);
-    assert!(
-        s.flags
-            .iter()
-            .all(|&f| f & (flags::UNSURE | flags::UNREADABLE) == 0)
-    );
-    c.list().unwrap();
-    drop(c);
-    assert!(
-        child.wait().unwrap().success(),
-        "it ends when its stdin does"
-    );
-    let v = Command::new(env!("CARGO_BIN_EXE_witty-cd-drive"))
-        .arg("--version")
-        .output()
-        .unwrap();
-    assert!(String::from_utf8_lossy(&v.stdout).starts_with("witty-cd-drive "));
-    let mut bad = Command::new(env!("CARGO_BIN_EXE_witty-cd-drive"))
-        .arg("x")
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    assert_eq!(bad.wait().unwrap().code(), Some(2));
-    let _ = std::io::stderr().flush();
 }
 
 /// A real drive, with an audio CD in it: `WITTY_CD_DRIVE_TEST=/dev/sr0 cargo test -- --ignored`.

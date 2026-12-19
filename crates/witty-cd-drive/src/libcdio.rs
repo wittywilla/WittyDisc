@@ -232,21 +232,21 @@ pub(crate) fn toc(first: u8, last: u8, start: &[i32; 100], kind: &[u8; 100]) -> 
 
 impl Backend for Libcdio {
     fn list(&mut self) -> Result<Vec<Drive>, DriveError> {
-        let mut drives = Vec::new();
+        let mut paths: Vec<String> = Vec::new();
         // SAFETY: the list is NULL-terminated, read before it is freed, and freed once.
         unsafe {
             let l = wcd_devices();
             if l.is_null() {
-                return Ok(drives);
+                return Ok(Vec::new());
             }
             let mut i = 0;
             while !(*l.add(i)).is_null() {
-                drives.push(CStr::from_ptr(*l.add(i)).to_string_lossy().into_owned());
+                paths.push(CStr::from_ptr(*l.add(i)).to_string_lossy().into_owned());
                 i += 1;
             }
             wcd_free_list(l);
         }
-        Ok(drives
+        Ok(paths
             .into_iter()
             .map(|path| match Handle::open(&path) {
                 Ok(h) => {
