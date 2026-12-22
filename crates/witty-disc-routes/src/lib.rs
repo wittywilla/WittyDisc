@@ -201,6 +201,11 @@ pub fn routes(cfg: Config) -> Router {
 /// The same over open discs the module holds too, to close those a person may no longer see
 /// ([`Discs::limits_changed`]). The limits are the ones `discs` was made with.
 pub fn routes_of(cfg: Config, discs: Arc<Discs>) -> Router {
+    // The topics an administrator can turn on, which the module's manifest declares.
+    witty_disc_session::log::log_to(witty_disc_session::log::Log {
+        wanted: witty::logs,
+        write: |topic, line| witty::log("info", topic, line),
+    });
     let st = Arc::new(State {
         cfg,
         discs,

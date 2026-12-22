@@ -4,6 +4,7 @@
 //! The open discs: who has them, how long they've been left, and the limits.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,7 +13,7 @@ use tokio::time::Instant;
 
 use witty::{Cx, Problem};
 use witty_disc_fs::DiscFs;
-use witty_disc_session::{BdjPoll, Info, Opener, Prefs, Presentation, Session, Start};
+use witty_disc_session::{BdjPoll, Info, Opener, Prefs, Presentation, Session, Start, log};
 
 /// How many discs may be open, and for how long.
 #[derive(Debug, Clone, Copy)]
@@ -41,10 +42,15 @@ impl Default for Limits {
     }
 }
 
+/// The numbers of open discs in the log.
+static NUMBERS: AtomicU64 = AtomicU64::new(1);
+
 /// One open disc.
 pub struct Entry {
     /// Its id, a random secret.
     pub id: String,
+    /// Its number in the log, which its id is too secret for.
+    number: u64,
     /// The person who opened it, or none for the module itself.
     pub owner: Option<String>,
     /// The item it plays.
@@ -95,6 +101,7 @@ impl Entry {
     pub(crate) fn for_test(id: &str, owner: Option<&str>, used: Instant) -> Arc<Self> {
         Arc::new(Self {
             id: id.into(),
+            number: 1,
             owner: owner.map(Into::into),
             item: "1".into(),
             prefs: Prefs::default(),
@@ -127,7 +134,7 @@ pub(crate) async fn run<T: Send + 'static>(
     tokio::task::spawn_blocking(move || {
         let mut s = e.session.lock().map_err(|_| expired())?;
         let s = s.as_mut().ok_or_else(expired)?;
-        Ok(f(s.as_mut()))
+        Ok(log::in_session(e.number, || f(s.as_mut())))
     })
     .await
     .map_err(|j| failed(format!("the engine stopped: {j}")))?
@@ -222,11 +229,14 @@ impl Discs {
             self.close(&e.id).await;
         }
         let p2 = prefs.clone();
+        let number = NUMBERS.fetch_add(1, Ordering::Relaxed);
         let opened = tokio::task::spawn_blocking(move || -> Result<_, Problem> {
-            let mut s = opener(fs, false, p2).map_err(refusal)?;
-            let p = s.start(&start);
-            let info = s.info();
-            Ok((s, p, info))
+            log::in_session(number, || {
+                let mut s = opener(fs, false, p2).map_err(refusal)?;
+                let p = s.start(&start);
+                let info = s.info();
+                Ok((s, p, info))
+            })
         })
         .await
         .map_err(|j| failed(format!("the engine stopped: {j}")))??;
@@ -234,6 +244,7 @@ impl Discs {
         let id = random_id();
         let e = Arc::new(Entry {
             id: id.clone(),
+            number,
             owner,
             item: item.to_string(),
             prefs,

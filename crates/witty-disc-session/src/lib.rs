@@ -9,6 +9,7 @@
 //! A session hands a player byte ranges to decode itself. WittyMediaPlayer decodes them directly; a module's
 //! routes (`witty-disc-routes`) have the host transcode them for the apps.
 
+pub mod log;
 mod types;
 
 #[cfg(test)]
