@@ -815,24 +815,26 @@ fn options(form: &Value, field: &str) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn the_settings_dialog_answers_its_fields_and_defaults_for_everyone() {
+async fn the_settings_dialog_is_for_administrators() {
     let (_d, h) = start();
-    for (who, editable) in [(sam(), false), (admin(), true)] {
-        let a = get(&h, &who, "/dialogs/disc-settings/7").await;
-        assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
-        let v = a.json();
-        assert_eq!(v["title"], "Disc settings");
-        assert_eq!(v["editable"], editable);
-        assert_eq!(
-            v["values"],
-            json!({"content": "", "playMode": "", "insertFx": ""})
-        );
-        assert_eq!(options(&v, "content"), ["", "movie", "tv"]);
-        // The fake disc has menus, so the menu start is offered.
-        assert_eq!(v["hasMenus"], true);
-        assert_eq!(options(&v, "playMode"), ["", "menu", "title"]);
-        assert_eq!(options(&v, "insertFx"), ["", "on", "off"]);
-    }
+    let path = "/dialogs/disc-settings/7";
+    assert_eq!(get(&h, &sam(), path).await.status, 403);
+    assert_eq!(put(&h, &sam(), path, json!({})).await.status, 403);
+    assert_eq!(put(&h, &admin(), path, json!({})).await.status, 200);
+    let a = get(&h, &admin(), path).await;
+    assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
+    let v = a.json();
+    assert_eq!(v["title"], "Disc settings");
+    assert_eq!(v["editable"], true);
+    assert_eq!(
+        v["values"],
+        json!({"content": "", "playMode": "", "insertFx": ""})
+    );
+    assert_eq!(options(&v, "content"), ["", "movie", "tv"]);
+    // The fake disc has menus, so the menu start is offered.
+    assert_eq!(v["hasMenus"], true);
+    assert_eq!(options(&v, "playMode"), ["", "menu", "title"]);
+    assert_eq!(options(&v, "insertFx"), ["", "on", "off"]);
     h.stop().await;
 }
 
@@ -843,8 +845,8 @@ async fn a_saved_setting_shows_again_and_feeds_the_play_query() {
     let a = put(&h, &admin(), "/dialogs/disc-settings/7", want.clone()).await;
     assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
     assert_eq!(a.json(), want);
-    // Everyone sees it when they open the dialog again.
-    let v = get(&h, &sam(), "/dialogs/disc-settings/7").await.json();
+    // It is there when the dialog is opened again.
+    let v = get(&h, &admin(), "/dialogs/disc-settings/7").await.json();
     assert_eq!(v["values"], want);
     let q = get(&h, &sam(), "/test/play-query/7").await;
     assert_eq!(String::from_utf8_lossy(&q.body), "mode=menu&fx=off");

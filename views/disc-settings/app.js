@@ -15,7 +15,6 @@ mount({
         const id = `${f.id}-${o.value || 'default'}`
         const input = h('input', { type: 'radio', name: f.id, id, value: o.value })
         input.checked = (form.values[f.id] ?? '') === o.value
-        input.disabled = !form.editable
         set.append(h('div', { class: 'choice' }, input, h('label', { for: id, text: o.label })))
       }
       body.append(set)
