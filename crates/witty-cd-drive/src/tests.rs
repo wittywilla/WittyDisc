@@ -79,6 +79,16 @@ fn an_image_opens_as_a_drive_and_reads_the_same_plain_and_verified() {
         "paranoia reads what is there"
     );
     assert_eq!(sure.flags, vec![0; 400], "and had nothing to correct");
+    // The same in pieces, each going on where the last one stopped, then after a jump back.
+    let mut pieces = Vec::new();
+    for from in (0..400).step_by(40) {
+        let s = b.read(from, 40, true).unwrap();
+        assert_eq!(s.flags, vec![0; 40]);
+        pieces.extend(s.bytes);
+    }
+    assert!(pieces == sure.bytes, "joined exactly");
+    let back = b.read(100, 5, true).unwrap();
+    assert_eq!(back.bytes, pcm[100 * SECTOR_BYTES..105 * SECTOR_BYTES]);
     let edge = b.read(965, 20, true).unwrap();
     assert_eq!(&edge.bytes[..10 * SECTOR_BYTES], &pcm[965 * SECTOR_BYTES..]);
     assert!(

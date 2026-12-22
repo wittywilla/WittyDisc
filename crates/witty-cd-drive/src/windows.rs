@@ -19,8 +19,9 @@ use windows_sys::Win32::System::IO::DeviceIoControl;
 
 use witty_disc_drive::{
     Backend, Drive, DriveError, PROTECTION_UNKNOWN, SECTOR_BYTES, Sectors, Text, Toc, Track, codes,
-    flags,
 };
+
+use crate::ahead::{Ahead, MAX_RAW_SECTORS, Raw};
 
 const DRIVE_CDROM: u32 = 5;
 const SEM_FAIL_CRITICAL_ERRORS: u32 = 0x0001;
@@ -34,8 +35,6 @@ const IOCTL_STORAGE_EJECT_MEDIA: u32 = 0x002D_4808;
 const FSCTL_ALLOW_EXTENDED_DASD_IO: u32 = 0x0009_0083;
 /// CDDA in RAW_READ_INFO.
 const TRACK_MODE_CDDA: u32 = 2;
-/// What drives reliably take in one request.
-const MAX_RAW_SECTORS: usize = 27;
 const ERROR_ACCESS_DENIED: i32 = 5;
 const ERROR_NOT_READY: i32 = 21;
 const ERROR_NO_MEDIA_IN_DRIVE: i32 = 1112;
@@ -50,8 +49,6 @@ const FLUSH_DISTANCE: i64 = 4500;
 const CHUNK_TRIES: u32 = 4;
 /// Tries of one sector before giving it up as silence.
 const SECTOR_TRIES: u32 = 8;
-/// Extra reads of a sector that read differently, before it is called unsure.
-const VERIFY_TRIES: u32 = 8;
 /// Room for CD-TEXT packs.
 const CDTEXT_BYTES: usize = 64 * 1024;
 const DATA_SECTOR: u64 = 2048;
@@ -395,6 +392,8 @@ enum Fail {
 #[derive(Default)]
 pub struct Windows {
     disc: Option<OpenDisc>,
+    /// What verified reads have read ahead on the open disc.
+    ahead: Ahead,
     data: Option<DataDisc>,
 }
 
@@ -485,57 +484,21 @@ impl OpenDisc {
         let mut buf = vec![0u8; SECTOR_BYTES];
         let _ = self.once(far, 1, &mut buf);
     }
+}
 
-    /// A span read twice, with each sector that differs read again until two reads in a row agree.
-    fn verified(&self, lba: i64, count: usize) -> Result<(Vec<u8>, Vec<u8>), Fail> {
-        let (a, a_bad) = self.span(lba, count)?;
-        let (mut b, b_bad) = self.span(lba, count)?;
-        let mut marks = vec![0u8; count];
-        for i in 0..count {
-            let r = i * SECTOR_BYTES..(i + 1) * SECTOR_BYTES;
-            let same = a_bad[i] == b_bad[i] && (b_bad[i] || a[r.clone()] == b[r.clone()]);
-            if same {
-                if b_bad[i] {
-                    marks[i] = flags::UNREADABLE;
-                }
-                continue;
-            }
-            let mut last: Option<Vec<u8>> = if !b_bad[i] {
-                Some(b[r.clone()].to_vec())
-            } else if !a_bad[i] {
-                Some(a[r.clone()].to_vec())
-            } else {
-                None
-            };
-            let mut agreed = false;
-            for _ in 0..VERIFY_TRIES {
-                self.flush_cache(lba + i as i64);
-                let Some(now) = self.sector(lba + i as i64, 1)? else {
-                    continue;
-                };
-                if last.as_deref() == Some(&now[..]) {
-                    agreed = true;
-                    last = Some(now);
-                    break;
-                }
-                last = Some(now);
-            }
-            match last {
-                Some(s) => {
-                    b[r].copy_from_slice(&s);
-                    marks[i] = if agreed {
-                        flags::CORRECTED
-                    } else {
-                        flags::UNSURE
-                    };
-                }
-                None => {
-                    b[r].fill(0);
-                    marks[i] = flags::UNREADABLE;
-                }
-            }
-        }
-        Ok((b, marks))
+impl Raw for OpenDisc {
+    type Fail = Fail;
+    fn span(&self, lba: i64, count: usize) -> Result<(Vec<u8>, Vec<bool>), Fail> {
+        OpenDisc::span(self, lba, count)
+    }
+    fn sector(&self, lba: i64) -> Result<Option<Vec<u8>>, Fail> {
+        OpenDisc::sector(self, lba, 1)
+    }
+    fn flush(&self, lba: i64) {
+        self.flush_cache(lba);
+    }
+    fn lead_out(&self) -> i64 {
+        self.lead_out
     }
 }
 
@@ -628,36 +591,28 @@ impl Backend for Windows {
         // The part of the request inside the disc; the rest stays silence.
         let lo = (-from).clamp(0, count as i64) as usize;
         let hi = (disc.lead_out - from).clamp(0, count as i64) as usize;
-        let mut at = lo;
-        while at < hi {
-            let n = (hi - at).min(MAX_RAW_SECTORS);
-            let lba = from + at as i64;
-            let r = if verify {
-                disc.verified(lba, n).map(|(b, m)| {
-                    marks[at..at + n].copy_from_slice(&m);
-                    b
-                })
-            } else {
-                disc.span(lba, n).map(|(b, bad)| {
-                    for (k, &x) in bad.iter().enumerate() {
-                        if x {
-                            marks[at + k] = flags::UNREADABLE;
-                        }
-                    }
-                    b
-                })
-            };
-            match r {
-                Ok(b) => bytes[at * SECTOR_BYTES..(at + n) * SECTOR_BYTES].copy_from_slice(&b),
-                Err(Fail::Gone) => return Err(no_disc()),
-                Err(Fail::Failed) => {
-                    return Err(DriveError::refused(
-                        codes::NO_READ,
-                        format!("The drive couldn't read sector {lba}."),
-                    ));
-                }
+        let failed = |e: Fail, lba: i64| match e {
+            Fail::Gone => no_disc(),
+            Fail::Failed => DriveError::refused(
+                codes::NO_READ,
+                format!("The drive couldn't read sector {lba}."),
+            ),
+        };
+        if verify && lo < hi {
+            let lba = from + lo as i64;
+            let out = &mut bytes[lo * SECTOR_BYTES..hi * SECTOR_BYTES];
+            self.ahead
+                .read(disc, lba, out, &mut marks[lo..hi])
+                .map_err(|e| failed(e, lba))?;
+        } else {
+            let mut at = lo;
+            while at < hi {
+                let n = (hi - at).min(MAX_RAW_SECTORS);
+                let lba = from + at as i64;
+                let (b, _) = disc.span(lba, n).map_err(|e| failed(e, lba))?;
+                bytes[at * SECTOR_BYTES..(at + n) * SECTOR_BYTES].copy_from_slice(&b);
+                at += n;
             }
-            at += n;
         }
         Ok(Sectors {
             bytes,
@@ -773,6 +728,7 @@ impl Backend for Windows {
 
     fn close(&mut self) {
         self.disc = None;
+        self.ahead = Ahead::default();
         self.data = None;
     }
 }

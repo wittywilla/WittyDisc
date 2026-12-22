@@ -97,10 +97,17 @@ int wcd_read_audio(void *v, int32_t lsn, uint32_t count, uint8_t *buf) {
     return cdio_read_audio_sectors((CdIo_t *)v, buf, lsn, count) == DRIVER_OP_SUCCESS ? 0 : -1;
 }
 
-// Paranoia's verified reads of one disc.
+// How far ahead of the reader paranoia's reports are kept: more than it reads ahead at a time.
+#define WCD_AHEAD 4096
+
+// Paranoia's verified reads of one disc. It reads ahead of what is asked and checks each read
+// against the one before by their overlap, so its place is kept from one call to the next: only a
+// jump seeks, which throws away what it had read.
 struct wcd_par {
     cdrom_drive_t *d;
     cdrom_paranoia_t *par;
+    int32_t next;             // the sector the next read gives, -1 before the first
+    uint8_t flags[WCD_AHEAD]; // what happened to sectors next.., by sector modulo WCD_AHEAD
 };
 
 void *wcd_paranoia(void *v) {
@@ -116,7 +123,13 @@ void *wcd_paranoia(void *v) {
         return NULL;
     }
     w->d = d;
+    w->next = -1;
     w->par = cdio_paranoia_init(d);
+    if (!w->par) {
+        cdio_cddap_close_no_free_cdio(d);
+        free(w);
+        return NULL;
+    }
     // Every check, and a sector that never reads is skipped (as silence) rather than tried forever.
     cdio_paranoia_modeset(w->par, PARANOIA_MODE_FULL);
     return w;
@@ -130,29 +143,29 @@ void wcd_paranoia_free(void *v) {
     free(w);
 }
 
-// The flags of the sectors being read, as paranoia reports what it did.
-static uint8_t *cb_flags;
-static int32_t cb_from;
-static uint32_t cb_count;
+// Whose flags the callback writes: it is given no pointer of its own.
+static struct wcd_par *cb_par;
 
 static void cb(long inpos, paranoia_cb_mode_t what) {
-    if (!cb_flags || inpos < 0) return;
-    long s = inpos / CD_FRAMEWORDS - cb_from;
-    if (s < 0 || s >= (long)cb_count) return;
+    if (!cb_par || inpos < 0) return;
+    long s = inpos / CD_FRAMEWORDS;
+    // Sectors already given are past changing; the ones read ahead are told with their own read.
+    if (s < cb_par->next || s >= (long)cb_par->next + WCD_AHEAD) return;
+    uint8_t *f = &cb_par->flags[s % WCD_AHEAD];
     switch (what) {
     case PARANOIA_CB_FIXUP_EDGE:
     case PARANOIA_CB_FIXUP_ATOM:
     case PARANOIA_CB_FIXUP_DROPPED:
     case PARANOIA_CB_FIXUP_DUPED:
     case PARANOIA_CB_REPAIR:
-        cb_flags[s] |= 1; // corrected
+        *f |= 1; // corrected
         break;
     case PARANOIA_CB_READERR:
     case PARANOIA_CB_SCRATCH:
-        cb_flags[s] |= 2; // unsure
+        *f |= 2; // unsure
         break;
     case PARANOIA_CB_SKIP:
-        cb_flags[s] |= 4; // unreadable
+        *f |= 4; // unreadable
         break;
     default:
         break;
@@ -164,20 +177,27 @@ static void cb(long inpos, paranoia_cb_mode_t what) {
 int wcd_paranoia_read(void *v, int32_t lsn, uint32_t count, uint8_t *buf, uint8_t *flags, int retries) {
     struct wcd_par *w = v;
     memset(flags, 0, count);
-    cb_flags = flags;
-    cb_from = lsn;
-    cb_count = count;
-    cdio_paranoia_seek(w->par, lsn, SEEK_SET);
+    if (w->next != lsn) {
+        memset(w->flags, 0, sizeof w->flags);
+        cdio_paranoia_seek(w->par, lsn, SEEK_SET);
+        w->next = lsn;
+    }
     int ok = 0;
+    cb_par = w;
     for (uint32_t i = 0; i < count; i++) {
         int16_t *s = cdio_paranoia_read_limited(w->par, cb, retries);
         if (!s) {
+            w->next = -1; // its place is unknown now: the next read seeks
             ok = -1;
             break;
         }
         memcpy(buf + (size_t)i * CDIO_CD_FRAMESIZE_RAW, s, CDIO_CD_FRAMESIZE_RAW);
+        uint8_t *f = &w->flags[w->next % WCD_AHEAD];
+        flags[i] = *f;
+        *f = 0;
+        w->next++;
     }
-    cb_flags = NULL;
+    cb_par = NULL;
     return ok;
 }
 

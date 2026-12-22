@@ -9,6 +9,8 @@
 //! On Linux and macOS it holds libcdio and libcdio-paranoia (GPL-3.0-or-later); on Windows it uses
 //! the system's own calls.
 
+#[cfg(any(windows, test))]
+mod ahead;
 #[cfg(not(windows))]
 mod libcdio;
 #[cfg(windows)]

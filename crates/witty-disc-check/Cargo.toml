@@ -9,13 +9,24 @@ repository.workspace = true
 
 [dependencies]
 witty-disc-fs = { path = "../witty-disc-fs" }
+witty-disc-image = { path = "../witty-disc-image" }
+witty-disc-session = { path = "../witty-disc-session" }
 serde.workspace = true
 thiserror.workspace = true
 tokio = { version = "1", features = ["sync"] }
+# The same revision witty-disc-routes is built on.
+witty = { git = "https://github.com/wittywilla/WittyModule", rev = "86125d3c35e99d0511fd0cd207973772d66d908d", optional = true }
+
+[features]
+# Audio CDs are read through and checked too, not only recognised (WittyCD). It brings witty-disc-image's
+# CD-audio side.
+cd = ["witty-disc-image/audio"]
+# Answers a module's extends.diagnose with a check (`module`).
+module = ["dep:witty", "tokio/rt", "tokio/time", "tokio/macros"]
 
 [dev-dependencies]
 tempfile = "3"
-tokio = { version = "1", features = ["sync", "rt", "macros"] }
+tokio = { version = "1", features = ["sync", "rt", "macros", "time"] }
 
 [lints]
 workspace = true

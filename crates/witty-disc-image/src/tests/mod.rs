@@ -34,6 +34,8 @@ mod range;
 #[cfg(all(feature = "audio", not(windows)))]
 mod reference;
 #[cfg(feature = "audio")]
+mod ripsum;
+#[cfg(feature = "audio")]
 mod small_stack;
 #[cfg(feature = "audio")]
 mod tocfile;

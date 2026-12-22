@@ -38,6 +38,8 @@ mod inspect;
 mod lzma;
 mod mds;
 mod nrg;
+#[cfg(feature = "audio")]
+pub mod ripsum;
 mod sheetfiles;
 mod source;
 #[cfg(feature = "audio")]
@@ -54,6 +56,8 @@ pub use disc::{is_image_name, may_be_raw};
 #[cfg(feature = "audio")]
 pub use discid::Toc;
 pub use error::{Error, ErrorKind, Result};
+#[cfg(feature = "audio")]
+pub use ripsum::{ACCURATE_RIP_HOST, CTDB_HOST, VERIFY_HOSTS, VERIFY_NOTICE};
 pub use sheetfiles::sheet_files;
 #[cfg(feature = "audio")]
 pub use stream::{HIDDEN_TRACK_NUMBER, MAX_LOOPS, Stream, Wav};
