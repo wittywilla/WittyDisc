@@ -185,6 +185,26 @@ The rules match the disc player's:
 
 The test is `tests/http.rs::another_module_lists_a_discs_titles_and_streams_one_through_disc_playback`.
 
+## The check by path (`witty-disc-check`)
+
+`check_path(job, rest, path, options)` opens a folder or any image the project reads, and answers a
+`PathReport`: `kind` (dvd, bluray, audioCd, data, unknown), `form`, `label`, `bytes`, `protection`, `refused`
+(why, in plain words, or empty), `ok`, `stopped`, `summary` (one line) and `findings`. It never fails: a path
+that can't be opened is a finding. A module gives its own `Engine` to check a disc of its kind in place of the
+plain check. `open_disc(path)` and `protection(fs, kind)` are the parts, for a caller that needs only those.
+
+A module answers `extends.diagnose` with it (feature `module`; feature `cd` as well for audio CDs):
+
+```rust
+.diagnose(|cx, req| async move {
+    let damage = module::chosen(&req, "damage", true);
+    module::diagnose(&cx, &LINE, &req, Diagnose { want: DiscKind::AudioCd, damage, engine: None, no_turn }).await
+})
+```
+
+The manifest needs `extends.diagnose`, the capability `diagnose` and the event `task.cancelled`. The task hears
+of progress at most once a second and at least every 20 seconds, and a cancelled one stops at its next read.
+
 ## Windows handoff
 
 - Build and test: `cargo test --workspace` in `D:\WittyDev\Github\WittyDisc` (`ssh windows-pc`); CI runs it on

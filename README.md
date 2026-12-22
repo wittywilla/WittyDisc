@@ -8,6 +8,7 @@ The Rust crates every disc engine and disc player shares. You don't open it your
 | `witty-disc-fs` | One way to read a disc wherever it is: a folder, an image file, a drive, or an item's files a server hands over by range, with a small read cache |
 | `witty-disc-session` | The contract between a disc engine and a player: what to show now, which bytes to decode, where the buttons are, the viewer's preferences and refusals |
 | `witty-disc-routes` | The routes every app's disc player calls, served by a disc module for its engine, with the limits on open discs (16 on a server, 4 per account, 30 idle minutes). The contract is [`contract/disc-playback.openapi.json`](contract/disc-playback.openapi.json) |
+| `witty-disc-check` | The disc check every module shares: opens a folder or an image by its path and says what is on it, what is damaged and whether it is copy-protected; the damage scan; the line checks wait in; and a module's answer to `extends.diagnose` (feature `module`) |
 
 Nothing here unlocks copy protection: a scrambled DVD or an AACS Blu-ray is refused with a plain message.
 

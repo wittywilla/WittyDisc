@@ -1893,7 +1893,10 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "witty",
  "witty-disc-fs",
+ "witty-disc-image",
+ "witty-disc-session",
 ]
 
 [[package]]
