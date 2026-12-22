@@ -1,0 +1,100 @@
+[CloneCD]
+Version=3
+[Disc]
+TocEntries=5
+Sessions=1
+Catalog=1234567890123
+[Entry 0]
+Session=1
+Point=0xa0
+ADR=0x01
+Control=0x00
+TrackNo=0
+AMin=0
+ASec=0
+AFrame=0
+ALBA=-150
+Zero=0
+PMin=1
+PSec=0
+PFrame=0
+PLBA=4350
+[Entry 1]
+Session=1
+Point=0xa1
+ADR=0x01
+Control=0x00
+TrackNo=0
+AMin=0
+ASec=0
+AFrame=0
+ALBA=-150
+Zero=0
+PMin=2
+PSec=0
+PFrame=0
+PLBA=8850
+[Entry 2]
+Session=1
+Point=0xa2
+ADR=0x01
+Control=0x00
+TrackNo=0
+AMin=0
+ASec=0
+AFrame=0
+ALBA=-150
+Zero=0
+PMin=0
+PSec=12
+PFrame=50
+PLBA=800
+[Entry 3]
+Session=1
+Point=0x01
+ADR=0x01
+Control=0x02
+TrackNo=0
+AMin=0
+ASec=0
+AFrame=0
+ALBA=-150
+Zero=0
+PMin=0
+PSec=2
+PFrame=0
+PLBA=0
+[Entry 4]
+Session=1
+Point=0x02
+ADR=0x01
+Control=0x01
+TrackNo=0
+AMin=0
+ASec=0
+AFrame=0
+ALBA=-150
+Zero=0
+PMin=0
+PSec=6
+PFrame=0
+PLBA=300
+[TRACK 1]
+MODE=0
+INDEX 1=0
+[TRACK 2]
+MODE=0
+INDEX 0=225
+INDEX 1=300
+INDEX 2=450
+ISRC=USTST2600001
+FLAGS=PRE
+[CDText]
+Entries=7
+Entry 0=80 00 00 00 54 65 73 74 20 44 69 73 63 00 4f 6e ff e9
+Entry 1=80 00 01 00 65 00 54 77 6f 00 00 00 00 00 00 00 34 1d
+Entry 2=81 00 00 00 53 6f 6d 65 62 6f 64 79 00 41 00 42 0c c9
+Entry 3=81 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 24 cb
+Entry 4=8e 00 00 00 31 32 33 34 35 36 37 38 39 30 31 32 72 32
+Entry 5=8e 00 01 00 33 00 55 53 54 53 54 32 36 30 30 30 31 76
+Entry 6=8e 00 02 00 30 31 00 00 00 00 00 00 00 00 00 00 ae 8c

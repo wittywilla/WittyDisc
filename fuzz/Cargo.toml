@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 WittyWilla and contributors
+
+# cargo-fuzz targets for the disc parsers (`cargo +nightly fuzz run <target>`). A workspace of its own,
+# so the main workspace and its lockfile don't see it.
+
+[package]
+name = "witty-disc-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+miniz_oxide = "0.8"
+witty-isofs = { path = "../crates/witty-isofs" }
+witty-disc-image = { path = "../crates/witty-disc-image", features = ["audio"] }
+witty-disc-wire = { path = "../crates/witty-disc-wire" }
+
+[workspace]
+
+[[bin]]
+name = "isofs"
+path = "fuzz_targets/isofs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cue"
+path = "fuzz_targets/cue.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ccd"
+path = "fuzz_targets/ccd.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "toc"
+path = "fuzz_targets/toc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nrg"
+path = "fuzz_targets/nrg.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mds"
+path = "fuzz_targets/mds.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "chd"
+path = "fuzz_targets/chd.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cdtext"
+path = "fuzz_targets/cdtext.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "flac"
+path = "fuzz_targets/flac.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "soundfile"
+path = "fuzz_targets/soundfile.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "raw"
+path = "fuzz_targets/raw.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wire"
+path = "fuzz_targets/wire.rs"
+test = false
+doc = false
+bench = false

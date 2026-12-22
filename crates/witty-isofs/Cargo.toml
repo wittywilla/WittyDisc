@@ -1,0 +1,19 @@
+[package]
+name = "witty-isofs"
+description = "Reads files out of ISO 9660 and UDF disc images without mounting them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# Counts the bytes the hostile image tests allocate (tests/hostile_memory.rs).
+cap = { version = "0.1", features = ["stats"] }
+
+[lints]
+workspace = true
