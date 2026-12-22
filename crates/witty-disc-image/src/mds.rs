@@ -164,6 +164,11 @@ impl Disc {
                     continue;
                 };
                 let file = match name.strip_prefix("*.") {
+                    // A separator is no extension (and `with_extension` panics on one).
+                    Some(ext) if ext.contains(std::path::is_separator) => {
+                        lost += 1;
+                        continue;
+                    }
                     Some(ext) => path.with_extension(ext),
                     None => resolve_beside(self.fs.as_ref(), dir, &name)?,
                 };
