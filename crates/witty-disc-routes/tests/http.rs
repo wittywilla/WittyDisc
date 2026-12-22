@@ -333,7 +333,9 @@ fn start_with(more: impl FnOnce(Options) -> Options) -> (tempfile::TempDir, Witt
                         {"capability": "library.write", "why": "The test needs it."},
                         {"capability": "users.read", "why": "The test needs it."},
                         {"capability": "store", "why": "The test needs it."}],
-        "events": {"subscribe": ["user.limits.changed"]}});
+        "events": {"subscribe": ["user.limits.changed"]},
+        "extends": {"scan": {"process": "main", "identify": true, "libraryKinds": ["discs"],
+                             "itemKinds": ["movie", "show"]}}});
     let manifest = merged(manifest, manifest_fragment("views", &["disc"]));
     let manifest = merged(manifest, witty_disc_routes::playback::manifest_fragment());
     witty_disc_routes::playback::write_contract(dir.path()).unwrap();
@@ -919,6 +921,28 @@ async fn what_is_on_a_disc_is_said_on_its_item() {
         assert_eq!(said().await.unwrap_or_default(), want, "{content:?}");
     }
     h.stop().await;
+}
+
+/// The kind goes on its own: what a host refuses of it leaves the words, which are already there.
+#[tokio::test]
+async fn a_movie_or_a_series_is_the_items_kind_and_a_refused_kind_keeps_the_words() {
+    for chosen_by_admin in [false, true] {
+        let (_d, h) = start_with(|o| {
+            let o = o.identified(&["7"]);
+            if chosen_by_admin { o.admin_kind("7") } else { o }
+        });
+        let b = json!({"content": "tv", "playMode": "", "insertFx": ""});
+        let r = put(&h, &admin(), "/dialogs/disc-settings/7", b).await;
+        assert_eq!(r.status, 200);
+        let item = h
+            .client(None)
+            .get_item("7", &witty::host::GetItemParams::default())
+            .await
+            .unwrap();
+        assert_eq!(item.fields.get("test.content"), Some(&json!("TV series")));
+        assert_eq!(item.kind == "show", !chosen_by_admin, "{}", item.kind);
+        h.stop().await;
+    }
 }
 
 #[tokio::test]

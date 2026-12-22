@@ -61,6 +61,9 @@ pub struct StreamOptions {
     pub length: f64,
     /// The tallest picture to make, in pixels (the transcode request's `maxHeight`), 0 for no limit.
     pub max_height: i64,
+    /// The stream is likely next and not yet asked for: the host makes its first segment at once (the transcode
+    /// request's `warm`).
+    pub warm: bool,
 }
 
 /// The answer of a [`Streamer`].
@@ -102,6 +105,7 @@ pub fn options(media: &Media, p: &Presentation, low_power: bool) -> StreamOption
         picture_height: media.picture_height,
         length: 0.0,
         max_height: 0,
+        warm: false,
     }
 }
 
@@ -142,7 +146,10 @@ pub async fn transcode(
     let (mut media, mut opts) = (media.clone(), opts.clone());
     let mut without = Vec::new();
     loop {
-        let request = ask(&media, &opts)?;
+        let mut request = ask(&media, &opts)?;
+        if opts.warm {
+            request.warm = Some(true);
+        }
         match cx.host().transcode(&request).await {
             Ok(a) => {
                 return Ok(Stream {
@@ -332,7 +339,8 @@ pub(crate) fn prepare_next(s: &Arc<dyn Streamer>, cx: &Cx, e: &Arc<Entry>, p: &P
         if media.kind != "clip" || media.token.is_empty() || is_prepared(&e, &media.token) {
             return;
         }
-        let opts = options_of(&e, &media, &Presentation::default());
+        let mut opts = options_of(&e, &media, &Presentation::default());
+        opts.warm = true;
         if let Ok(stream) = s.stream(&cx, &e.item, &media, opts).await {
             keep_prepared(&e, media.token, stream);
         }

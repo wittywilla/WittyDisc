@@ -99,15 +99,32 @@ impl DiscSettings {
 }
 
 /// Says on the disc's item what is on it, at once and not at the next scan: for a module's `settings_saved`. Back to
-/// automatic takes it away. A host that refuses it (4xx) leaves the item as it was, which is no reason to fail the
-/// save.
+/// automatic takes the words away. A movie or a series is also the item's kind (`extends.scan.itemKinds` of the
+/// module's manifest lists `movie` and `show`), sent on its own: a host takes all of a change or none, and a refused
+/// kind (an administrator chose one, or the item isn't the module's) must not lose the words. A refusal (4xx) leaves
+/// the item as it was, which is no reason to fail the save.
 pub async fn say_content(cx: &Cx, item: &str, s: &DiscSettings) -> Result<(), Problem> {
     let name = format!("{}.{CONTENT_FIELD}", cx.module_id());
     let patch = witty::host::ItemPatch {
         fields: BTreeMap::from([(name, json!(s.content_words()))]),
         ..Default::default()
     };
-    match cx.host_as_module().update_item(item, &patch).await {
+    said(cx.host_as_module().update_item(item, &patch).await)?;
+    let kind = match s.content.as_str() {
+        "movie" => witty::host::ItemPatchKind::Movie,
+        "tv" => witty::host::ItemPatchKind::Show,
+        _ => return Ok(()),
+    };
+    let patch = witty::host::ItemPatch {
+        kind: Some(kind),
+        ..Default::default()
+    };
+    said(cx.host_as_module().update_item(item, &patch).await)
+}
+
+/// Only a failing host fails the save: a refusal leaves the item as it was.
+fn said<T>(answer: Result<T, Problem>) -> Result<(), Problem> {
+    match answer {
         Err(p) if p.status >= 500 => Err(p),
         _ => Ok(()),
     }
