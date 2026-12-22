@@ -45,8 +45,8 @@ impl Default for Limits {
 pub struct Entry {
     /// Its id, a random secret.
     pub id: String,
-    /// The account that opened it, 0 for none.
-    pub owner: i64,
+    /// The person who opened it, or none for the module itself.
+    pub owner: Option<String>,
     /// The item it plays.
     pub item: String,
     /// Preferences it was opened with.
@@ -74,10 +74,10 @@ impl Entry {
     }
 
     #[cfg(test)]
-    pub(crate) fn for_test(id: &str, owner: i64, used: Instant) -> Arc<Self> {
+    pub(crate) fn for_test(id: &str, owner: Option<&str>, used: Instant) -> Arc<Self> {
         Arc::new(Self {
             id: id.into(),
-            owner,
+            owner: owner.map(Into::into),
             item: "1".into(),
             prefs: Prefs::default(),
             session: Mutex::new(None),
@@ -191,14 +191,14 @@ impl Discs {
     /// Opens a disc for an account and starts it, closing another first when a limit says so.
     pub async fn open(
         self: &Arc<Self>,
-        owner: i64,
+        owner: Option<String>,
         item: &str,
         fs: Box<dyn DiscFs>,
         prefs: Prefs,
         start: Start,
         opener: Opener,
     ) -> Result<(String, Presentation, Info), Problem> {
-        if let Some(e) = who_makes_way(&self.list(), owner, &self.limits) {
+        if let Some(e) = who_makes_way(&self.list(), owner.as_deref(), &self.limits) {
             self.close(&e.id).await;
         }
         let p2 = prefs.clone();
@@ -303,11 +303,15 @@ pub(crate) fn refusal(e: witty_disc_session::BoxError) -> Problem {
 
 /// The disc to close so `owner` can open another, if any: their own oldest when they are at their limit,
 /// otherwise the oldest of all when the server is full. Discs with no owner belong to no account.
-pub(crate) fn who_makes_way(all: &[Arc<Entry>], owner: i64, l: &Limits) -> Option<Arc<Entry>> {
+pub(crate) fn who_makes_way(
+    all: &[Arc<Entry>],
+    owner: Option<&str>,
+    l: &Limits,
+) -> Option<Arc<Entry>> {
     let oldest = all.iter().min_by_key(|e| e.used()).cloned();
     let mine: Vec<_> = all
         .iter()
-        .filter(|e| owner != 0 && e.owner == owner)
+        .filter(|e| owner.is_some() && e.owner.as_deref() == owner)
         .collect();
     if mine.len() >= l.per_account {
         return mine.into_iter().min_by_key(|e| e.used()).cloned();

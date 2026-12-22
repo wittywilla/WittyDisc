@@ -370,13 +370,13 @@ fn number(s: &str) -> i64 {
 }
 
 /// Only the person who opened a disc uses its session: anyone else holding its id is told it has ended, as if
-/// it never was. A session opened with no person (0) is the module's own.
-pub fn may_use(owner: i64, person: i64) -> bool {
+/// it never was. A session opened with no person is the module's own.
+pub fn may_use(owner: Option<&str>, person: Option<&str>) -> bool {
     owner == person
 }
 
-fn person(cx: &Cx) -> i64 {
-    cx.person().map_or(0, |p| p.id)
+fn person(cx: &Cx) -> Option<String> {
+    cx.person().map(|p| p.id.clone())
 }
 
 impl State {
@@ -384,7 +384,7 @@ impl State {
     /// what it plays, every time, as streams are.
     async fn session(&self, cx: &Cx, sid: &str) -> Result<Arc<manager::Entry>, Problem> {
         let e = self.discs.get(sid).ok_or_else(manager::expired)?;
-        if !may_use(e.owner, person(cx)) {
+        if !may_use(e.owner.as_deref(), person(cx).as_deref()) {
             return Err(manager::expired());
         }
         // Only an item that is gone, or hidden from this person now, ends the session; a host that can't answer
