@@ -17,7 +17,7 @@ witty-disc-drive = { path = "../witty-disc-drive" }
 witty-disc-wire = { path = "../witty-disc-wire" }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Diagnostics_Debug"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Diagnostics_Debug"] }
 
 [build-dependencies]
 cc = "1"
