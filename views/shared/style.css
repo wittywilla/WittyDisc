@@ -1,0 +1,25 @@
+/* The look of both disc dialogs. Colours come from the host's theme tokens (set as --<token> by dialog.js) and
+   fall back to the system's, so they are readable before the theme arrives. */
+:root { color-scheme: light; font: 1rem/1.5 var(--font, system-ui, sans-serif); }
+:root[data-mode='dark'] { color-scheme: dark; }
+body { margin: 0; background: var(--surface, Canvas); color: var(--text, CanvasText); }
+form { display: flex; flex-direction: column; max-height: 100vh; box-sizing: border-box; padding: 1rem; gap: 1rem; }
+h1 { margin: 0; font-size: 1.25rem; }
+#body { overflow: auto; display: flex; flex-direction: column; gap: 1rem; min-height: 0; }
+#body[aria-busy='true']::after { content: 'Loading\2026'; }
+fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+legend, label.name { font-weight: 600; padding: 0; }
+.hint, .desc { margin: 0; opacity: 0.75; font-size: 0.875rem; }
+.choice { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; }
+.choice input { width: 1.25rem; height: 1.25rem; accent-color: var(--accent, Highlight); }
+.row { display: flex; flex-direction: column; gap: 0.25rem; }
+input[type='text'] { font: inherit; min-height: 2.75rem; padding: 0 0.75rem; box-sizing: border-box; width: 100%; border-radius: var(--radius, 0.5rem);
+  border: 1px solid var(--border, GrayText); background: var(--field, Field); color: var(--text, FieldText); }
+input[readonly] { opacity: 0.8; }
+#status { min-height: 1.5em; margin: 0; color: var(--danger, inherit); font-weight: 600; }
+#foot { display: flex; gap: 0.5rem; justify-content: flex-end; }
+button { font: inherit; min-height: 2.75rem; padding: 0 1.25rem; border-radius: var(--radius, 0.5rem); cursor: pointer;
+  border: 1px solid var(--border, GrayText); background: transparent; color: inherit; }
+button.primary { background: var(--accent, Highlight); border-color: var(--accent, Highlight); color: var(--on-accent, HighlightText); }
+button:disabled { opacity: 0.6; cursor: default; }
+:focus-visible { outline: 3px solid var(--focus, var(--accent, Highlight)); outline-offset: 2px; }

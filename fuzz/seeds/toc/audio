@@ -1,0 +1,48 @@
+CD_DA // audio only
+CATALOG "1234567890123"
+CD_TEXT {
+  LANGUAGE_MAP {
+    0: EN
+    1 : 9
+  }
+  LANGUAGE 0 {
+    TITLE "Test \"Quoted\" Pressing"
+    PERFORMER "Caf\351"
+    SONGWRITER "A Writer"
+    COMPOSER "A Composer"
+    ARRANGER "An Arranger"
+    MESSAGE "A Message"
+    DISC_ID "XY12345"
+    GENRE "Test Tones"
+    TOC_INFO1 { 1, 2, 3 }
+    SIZE_INFO { 0, 10, 255 }
+  }
+  LANGUAGE 1 {
+    TITLE "Not This"
+  }
+}
+
+TRACK AUDIO
+COPY
+NO PRE_EMPHASIS
+TWO_CHANNEL_AUDIO
+ISRC "USTST2600001"
+CD_TEXT {
+  LANGUAGE 0 {
+    TITLE "One" PERFORMER "A Sine"
+  }
+}
+FILE "x.bin" 0 00:04:00
+
+TRACK AUDIO
+NO COPY
+FOUR_CHANNEL_AUDIO
+AUDIOFILE "x.bin" 00:04:00 00:02:00
+START
+AUDIOFILE "x.bin" 00:06:00 88200
+INDEX 00:01:00
+
+TRACK AUDIO
+PRE_EMPHASIS
+PREGAP 00:01:00
+FILE "x.bin" 00:08:00
