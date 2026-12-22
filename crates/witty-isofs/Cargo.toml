@@ -11,5 +11,9 @@ repository.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+# Counts the bytes the hostile image tests allocate (tests/hostile_memory.rs).
+cap = { version = "0.1", features = ["stats"] }
+
 [lints]
 workspace = true

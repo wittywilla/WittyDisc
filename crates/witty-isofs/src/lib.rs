@@ -36,7 +36,13 @@ pub const SECTOR: i64 = 2048;
 /// A real disc holds hundreds of files. These bound what a crafted image can
 /// make the walk do.
 const MAX_FILES: usize = 200_000;
-const MAX_DIR_BYTES: i64 = 256 << 20;
+/// All directories together: about a million entries, far past any real disc.
+const MAX_DIR_BYTES: i64 = 64 << 20;
+/// One directory.
+pub(crate) const MAX_ONE_DIR: i64 = 16 << 20;
+/// What the index itself may take: every path is kept twice (as it is and as it is looked up), and
+/// a small image can give all its entries one long name, nested many folders deep.
+const MAX_INDEX_BYTES: usize = 64 << 20;
 const MAX_ENTRIES: usize = 1 << 20;
 
 fn is_false(b: &bool) -> bool {
@@ -171,6 +177,8 @@ struct Index {
     /// Directories already read while indexing.
     walked: HashSet<i64>,
     dir_bytes: i64,
+    /// What the paths and their entries take, for the limit.
+    index_bytes: usize,
     entries: usize,
     /// UDF extents of all files, for the limit.
     extent_count: usize,
@@ -359,8 +367,12 @@ impl Disc {
             .checked_mul(SECTOR)
             .and_then(|n| usize::try_from(n).ok())
             .ok_or_else(|| Error::invalid("isofs: bad sector count"))?;
-        let mut buf = vec![0u8; len];
-        let n = self.image.read_at(&mut buf, first.wrapping_mul(SECTOR))?;
+        // Memory only for what the image has, whatever count a disc's tables lead to.
+        let at = first.checked_mul(SECTOR).filter(|&at| at >= 0);
+        let at = at.ok_or_else(|| Error::invalid("isofs: bad sector number"))?;
+        let left = usize::try_from(self.size.saturating_sub(at)).unwrap_or(0);
+        let mut buf = vec![0u8; len.min(left)];
+        let n = self.image.read_at(&mut buf, at)?;
         buf.truncate(n);
         Ok(buf)
     }
@@ -390,9 +402,15 @@ impl Disc {
         Ok(())
     }
 
-    pub(crate) fn add(&mut self, mut f: File) {
+    /// Lists a file or directory, unless the index is as large as it may get.
+    pub(crate) fn add(&mut self, mut f: File) -> Result<()> {
         f.path = f.path.trim_matches('/').to_string();
+        self.idx.index_bytes += 2 * f.path.len() + size_of::<File>() + size_of::<String>();
+        if self.idx.index_bytes > MAX_INDEX_BYTES || self.idx.files.len() >= MAX_FILES {
+            return Err(Error::LimitAt("too many files"));
+        }
         self.idx.files.insert(upper(&f.path), f);
+        Ok(())
     }
 
     /// Says whether to read a directory at this place in the image.
@@ -401,7 +419,7 @@ impl Disc {
             return Err(Error::Seen);
         }
         self.idx.dir_bytes = self.idx.dir_bytes.saturating_add(size);
-        if self.idx.dir_bytes > MAX_DIR_BYTES || self.idx.files.len() > MAX_FILES {
+        if self.idx.dir_bytes > MAX_DIR_BYTES {
             return Err(Error::Limit);
         }
         Ok(())

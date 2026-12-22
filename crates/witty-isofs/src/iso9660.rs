@@ -3,12 +3,12 @@
 
 //! ISO 9660.
 
-use crate::{Disc, Error, Extent, File, Result, SECTOR, le32, upper};
+use crate::{Disc, Error, Extent, File, MAX_ONE_DIR, Result, SECTOR, le32, upper};
 
 /// Continuation areas followed for one Rock Ridge name.
 const MAX_CE_HOPS: usize = 64;
 /// The longest name kept from Rock Ridge entries.
-const MAX_NAME: usize = 4096;
+const MAX_NAME: usize = 1024;
 
 /// Which names a walk reads.
 #[derive(Clone, Copy)]
@@ -221,8 +221,9 @@ impl Disc {
             return Ok(());
         }
         let lba = i64::from(le32(rec, 2));
-        let size = i64::from(le32(rec, 10));
-        if size <= 0 || size > 64 << 20 {
+        // Memory only for the part the image has.
+        let size = i64::from(le32(rec, 10)).min(self.size() - lba * SECTOR);
+        if size <= 0 || size > MAX_ONE_DIR {
             return Ok(());
         }
         match self.enter_dir(lba, size) {
@@ -287,7 +288,7 @@ impl Disc {
                     path: full.clone(),
                     is_dir: true,
                     ..File::default()
-                });
+                })?;
                 self.walk_iso_dir(&dot, &full, depth + 1, tree)?;
                 continue;
             }
@@ -296,7 +297,7 @@ impl Disc {
                     path: full.clone(),
                     is_dir: true,
                     ..File::default()
-                });
+                })?;
                 self.walk_iso_dir(r, &full, depth + 1, tree)?;
                 continue;
             }
@@ -320,7 +321,7 @@ impl Disc {
                 prev.extents.extend(f.extents);
                 continue;
             }
-            self.add(f);
+            self.add(f)?;
         }
         Ok(())
     }
