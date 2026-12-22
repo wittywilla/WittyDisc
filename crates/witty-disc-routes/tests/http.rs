@@ -333,7 +333,9 @@ fn start_with(more: impl FnOnce(Options) -> Options) -> (tempfile::TempDir, Witt
                         {"capability": "library.write", "why": "The test needs it."},
                         {"capability": "users.read", "why": "The test needs it."},
                         {"capability": "store", "why": "The test needs it."}],
-        "events": {"subscribe": ["user.limits.changed"]}});
+        "events": {"subscribe": ["user.limits.changed"]},
+        "extends": {"scan": {"process": "main", "identify": true, "libraryKinds": ["discs"],
+                             "itemKinds": ["movie", "show"]}}});
     let manifest = merged(manifest, manifest_fragment("views", &["disc"]));
     let manifest = merged(manifest, witty_disc_routes::playback::manifest_fragment());
     witty_disc_routes::playback::write_contract(dir.path()).unwrap();
@@ -815,24 +817,26 @@ fn options(form: &Value, field: &str) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn the_settings_dialog_answers_its_fields_and_defaults_for_everyone() {
+async fn the_settings_dialog_is_for_administrators() {
     let (_d, h) = start();
-    for (who, editable) in [(sam(), false), (admin(), true)] {
-        let a = get(&h, &who, "/dialogs/disc-settings/7").await;
-        assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
-        let v = a.json();
-        assert_eq!(v["title"], "Disc settings");
-        assert_eq!(v["editable"], editable);
-        assert_eq!(
-            v["values"],
-            json!({"content": "", "playMode": "", "insertFx": ""})
-        );
-        assert_eq!(options(&v, "content"), ["", "movie", "tv"]);
-        // The fake disc has menus, so the menu start is offered.
-        assert_eq!(v["hasMenus"], true);
-        assert_eq!(options(&v, "playMode"), ["", "menu", "title"]);
-        assert_eq!(options(&v, "insertFx"), ["", "on", "off"]);
-    }
+    let path = "/dialogs/disc-settings/7";
+    assert_eq!(get(&h, &sam(), path).await.status, 403);
+    assert_eq!(put(&h, &sam(), path, json!({})).await.status, 403);
+    assert_eq!(put(&h, &admin(), path, json!({})).await.status, 200);
+    let a = get(&h, &admin(), path).await;
+    assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
+    let v = a.json();
+    assert_eq!(v["title"], "Disc settings");
+    assert_eq!(v["editable"], true);
+    assert_eq!(
+        v["values"],
+        json!({"content": "", "playMode": "", "insertFx": ""})
+    );
+    assert_eq!(options(&v, "content"), ["", "movie", "tv"]);
+    // The fake disc has menus, so the menu start is offered.
+    assert_eq!(v["hasMenus"], true);
+    assert_eq!(options(&v, "playMode"), ["", "menu", "title"]);
+    assert_eq!(options(&v, "insertFx"), ["", "on", "off"]);
     h.stop().await;
 }
 
@@ -843,8 +847,8 @@ async fn a_saved_setting_shows_again_and_feeds_the_play_query() {
     let a = put(&h, &admin(), "/dialogs/disc-settings/7", want.clone()).await;
     assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
     assert_eq!(a.json(), want);
-    // Everyone sees it when they open the dialog again.
-    let v = get(&h, &sam(), "/dialogs/disc-settings/7").await.json();
+    // It is there when the dialog is opened again.
+    let v = get(&h, &admin(), "/dialogs/disc-settings/7").await.json();
     assert_eq!(v["values"], want);
     let q = get(&h, &sam(), "/test/play-query/7").await;
     assert_eq!(String::from_utf8_lossy(&q.body), "mode=menu&fx=off");
@@ -917,6 +921,28 @@ async fn what_is_on_a_disc_is_said_on_its_item() {
         assert_eq!(said().await.unwrap_or_default(), want, "{content:?}");
     }
     h.stop().await;
+}
+
+/// The kind goes on its own: what a host refuses of it leaves the words, which are already there.
+#[tokio::test]
+async fn a_movie_or_a_series_is_the_items_kind_and_a_refused_kind_keeps_the_words() {
+    for chosen_by_admin in [false, true] {
+        let (_d, h) = start_with(|o| {
+            let o = o.identified(&["7"]);
+            if chosen_by_admin { o.admin_kind("7") } else { o }
+        });
+        let b = json!({"content": "tv", "playMode": "", "insertFx": ""});
+        let r = put(&h, &admin(), "/dialogs/disc-settings/7", b).await;
+        assert_eq!(r.status, 200);
+        let item = h
+            .client(None)
+            .get_item("7", &witty::host::GetItemParams::default())
+            .await
+            .unwrap();
+        assert_eq!(item.fields.get("test.content"), Some(&json!("TV series")));
+        assert_eq!(item.kind == "show", !chosen_by_admin, "{}", item.kind);
+        h.stop().await;
+    }
 }
 
 #[tokio::test]

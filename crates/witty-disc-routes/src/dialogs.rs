@@ -99,15 +99,32 @@ impl DiscSettings {
 }
 
 /// Says on the disc's item what is on it, at once and not at the next scan: for a module's `settings_saved`. Back to
-/// automatic takes it away. A host that refuses it (4xx) leaves the item as it was, which is no reason to fail the
-/// save.
+/// automatic takes the words away. A movie or a series is also the item's kind (`extends.scan.itemKinds` of the
+/// module's manifest lists `movie` and `show`), sent on its own: a host takes all of a change or none, and a refused
+/// kind (an administrator chose one, or the item isn't the module's) must not lose the words. A refusal (4xx) leaves
+/// the item as it was, which is no reason to fail the save.
 pub async fn say_content(cx: &Cx, item: &str, s: &DiscSettings) -> Result<(), Problem> {
     let name = format!("{}.{CONTENT_FIELD}", cx.module_id());
     let patch = witty::host::ItemPatch {
         fields: BTreeMap::from([(name, json!(s.content_words()))]),
         ..Default::default()
     };
-    match cx.host_as_module().update_item(item, &patch).await {
+    said(cx.host_as_module().update_item(item, &patch).await)?;
+    let kind = match s.content.as_str() {
+        "movie" => witty::host::ItemPatchKind::Movie,
+        "tv" => witty::host::ItemPatchKind::Show,
+        _ => return Ok(()),
+    };
+    let patch = witty::host::ItemPatch {
+        kind: Some(kind),
+        ..Default::default()
+    };
+    said(cx.host_as_module().update_item(item, &patch).await)
+}
+
+/// Only a failing host fails the save: a refusal leaves the item as it was.
+fn said<T>(answer: Result<T, Problem>) -> Result<(), Problem> {
+    match answer {
         Err(p) if p.status >= 500 => Err(p),
         _ => Ok(()),
     }
@@ -258,7 +275,7 @@ fn only_admins(cx: &Cx) -> Result<(), Problem> {
         Err(Problem::new(
             403,
             "DISC403",
-            "Only an administrator can change this",
+            "Only an administrator can do this",
             "",
         ))
     }
@@ -269,8 +286,8 @@ fn option(value: &str, label: &str) -> Value {
 }
 
 /// The "Disc settings" dialog: its fields, their choices and the saved values. "Start with the disc menu" is only
-/// offered for a disc that has menus.
-pub(crate) fn settings_form(has_menus: bool, values: &DiscSettings, editable: bool) -> Value {
+/// offered for a disc that has menus. Only an administrator is given it, so it can always be saved.
+pub(crate) fn settings_form(has_menus: bool, values: &DiscSettings) -> Value {
     let mut start = vec![option("", "Server default")];
     if has_menus {
         start.push(option("menu", "Start with the disc menu"));
@@ -278,7 +295,7 @@ pub(crate) fn settings_form(has_menus: bool, values: &DiscSettings, editable: bo
     start.push(option("title", "Skip menus and play the main feature"));
     json!({
         "title": "Disc settings",
-        "editable": editable,
+        "editable": true,
         "hasMenus": has_menus,
         "values": values,
         "fields": [
@@ -333,11 +350,11 @@ impl State {
         cx: Cx,
         item: String,
     ) -> Result<Json<Value>, Problem> {
+        only_admins(&cx)?;
         self.disc(&cx, &item).await?;
         let has_menus = self.disc_info(&cx, &item).await?.has_menus;
         let values = disc_settings(&cx, &item).await?;
-        let editable = cx.person().is_some_and(|p| p.admin);
-        Ok(Json(settings_form(has_menus, &values, editable)))
+        Ok(Json(settings_form(has_menus, &values)))
     }
 
     pub(crate) async fn save_settings(
@@ -431,13 +448,13 @@ impl State {
 /// What a disc module merges into its `witty.json`: the two dialogs as views and an entry for each in an item's
 /// menu (`extends.actions`, on `kinds`). `root` is the folder that holds the two views' web apps (each in a folder
 /// of its own name: `<root>/disc-settings` and `<root>/disc-names`); the views call the routes of this crate, which
-/// the module's routes document must list (the saves as `x-witty-auth: admin`) and which need the `store`
+/// the module's routes document must list (the saves, and the settings' dialog itself, as `x-witty-auth: admin`) and which need the `store`
 /// capability. Names kept: views `disc-settings` and `disc-names`, actions `disc-settings` and `disc-names`.
 pub fn manifest_fragment(root: &str, kinds: &[&str]) -> Value {
     let root = root.trim_end_matches('/');
     let view = |name: &str, title: &str| json!({"root": format!("{root}/{name}"), "title": title, "display": "dialog", "fallback": false});
-    let action = |id: &str, label: &str, icon: &str, admin: bool| {
-        json!({"id": id, "label": label, "icon": icon, "admin": admin, "on": "item",
+    let action = |id: &str, label: &str, icon: &str| {
+        json!({"id": id, "label": label, "icon": icon, "admin": true, "on": "item",
                "mediaKinds": kinds, "run": {"view": id}})
     };
     json!({
@@ -446,8 +463,8 @@ pub fn manifest_fragment(root: &str, kinds: &[&str]) -> Value {
             "disc-names": view("disc-names", "Name titles and scenes"),
         },
         "extends": {"actions": [
-            action("disc-settings", "Disc settings", "settings", false),
-            action("disc-names", "Name titles and scenes", "edit", true),
+            action("disc-settings", "Disc settings", "settings"),
+            action("disc-names", "Name titles and scenes", "edit"),
         ]},
     })
 }
@@ -499,11 +516,10 @@ mod tests {
 
     #[test]
     fn the_menu_choice_is_only_offered_when_the_disc_has_menus() {
-        let with = settings_form(true, &DiscSettings::default(), true);
+        let with = settings_form(true, &DiscSettings::default());
         assert_eq!(option_values(&with, "playMode"), ["", "menu", "title"]);
-        let without = settings_form(false, &DiscSettings::default(), false);
+        let without = settings_form(false, &DiscSettings::default());
         assert_eq!(option_values(&without, "playMode"), ["", "title"]);
-        assert_eq!(without["editable"], false);
     }
 
     #[test]
@@ -568,6 +584,9 @@ mod tests {
                 .all(|x| x["on"] == "item" && x["mediaKinds"] == json!(["dvd-iso", "dvd-folder"]))
         );
         assert_eq!(a[0]["run"]["view"], "disc-settings");
-        assert_eq!(a[1]["admin"], true);
+        assert!(
+            a.iter().all(|x| x["admin"] == true),
+            "a viewer is offered neither"
+        );
     }
 }
