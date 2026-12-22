@@ -1014,7 +1014,9 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
     // Asked with a title, it carries its scenes: each chapter's start, and an administrator's name for it.
     let names = json!({"titles": {}, "chapters": {"1": {"2": "The harbour"}}});
     assert_eq!(
-        put(&h, &admin(), "/dialogs/disc-names/7", names).await.status,
+        put(&h, &admin(), "/dialogs/disc-names/7", names)
+            .await
+            .status,
         200
     );
     let t1 = c
