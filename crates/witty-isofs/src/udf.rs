@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use crate::{Disc, Error, Extent, File, Index, Result, SECTOR, le16, le32, le64};
+use crate::{Disc, Error, Extent, File, Index, MAX_ONE_DIR, Result, SECTOR, le16, le32, le64};
 
 #[derive(Clone, Copy)]
 struct UdfPartition {
@@ -96,11 +96,11 @@ fn read_long_ad(b: &[u8]) -> LongAd {
 /// Directory levels.
 pub(crate) const MAX_UDF_DEPTH: u32 = 32;
 /// Bytes of one directory.
-const MAX_UDF_DIR: i64 = 64 << 20;
+const MAX_UDF_DIR: i64 = MAX_ONE_DIR;
 /// Allocation extent blocks one file's descriptors may continue into.
 const MAX_AD_HOPS: u32 = 1 << 16;
 /// Extents of all files together.
-const MAX_EXTENTS: usize = 4 << 20;
+const MAX_EXTENTS: usize = 1 << 20;
 /// Blocks looked up one by one (sparable packets, virtual blocks).
 const MAX_MAP_STEPS: u64 = 1 << 26;
 /// A virtual allocation table of 16 million blocks.
@@ -665,7 +665,7 @@ impl Disc {
                     path: full.clone(),
                     is_dir: true,
                     ..File::default()
-                });
+                })?;
                 match self.walk_udf_dir(ctx, fid_icb, &full, depth + 1) {
                     Err(e) if e.is_limit() => return Err(e),
                     // One unreadable directory doesn't lose the rest of the disc.
@@ -699,7 +699,7 @@ impl Disc {
                     f.extents.push(Extent::new(fe.inline_at, f.size));
                 }
             }
-            self.add(f);
+            self.add(f)?;
         }
         Ok(())
     }
