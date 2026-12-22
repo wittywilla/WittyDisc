@@ -10,7 +10,10 @@ use crate::{
     Disc, USER_DATA_BYTES,
     fs::{
         Fs,
-        range::{RANGE_BLOCK, RANGE_PART, RangeFs, RangePart, RangeSource, relative},
+        range::{
+            AHEAD_AFTER, AHEAD_MOST, RANGE_BLOCK, RANGE_PART, RangeFs, RangePart, RangeSource,
+            relative,
+        },
     },
 };
 use std::{
@@ -200,6 +203,69 @@ fn large_reads_go_straight_through_in_parts() {
     let mut one = vec![0u8; RANGE_BLOCK as usize];
     f.read_at(&mut one, 7).unwrap();
     assert_eq!(s.asked().last().unwrap().1, 7);
+}
+
+#[test]
+fn reading_on_reads_ahead_and_a_jump_drops_it() {
+    let bytes: Vec<u8> = (0..(8u32 << 20)).map(|i| (i % 249) as u8).collect();
+    let s = Arc::new(Served {
+        files: HashMap::from([("t.bin".to_string(), bytes.clone())]),
+        known: true,
+        ..Served::default()
+    });
+    let f = fs_of(&s).open(Path::new("/t.bin")).unwrap();
+    // A track of raw sectors with their subcode skipped, as it plays.
+    let mut b = vec![0u8; 2352];
+    let mut at = 0u64;
+    while at + 2448 < 6 << 20 {
+        assert_eq!(f.read_at(&mut b, at).unwrap(), b.len());
+        assert_eq!(b[..], bytes[at as usize..at as usize + 2352], "at {at}");
+        at += 2448;
+    }
+    let asked = s.asked();
+    assert!(asked.len() <= 12, "a round trip a megabyte: {asked:?}");
+    assert!(asked.iter().all(|(_, _, len)| *len <= AHEAD_MOST));
+    // A jump goes back to a block, and what was read ahead is gone.
+    f.read_at(&mut b, 100).unwrap();
+    assert_eq!(s.asked().last().unwrap().2, RANGE_BLOCK);
+    let before = s.calls();
+    f.read_at(&mut b, at - 2448).unwrap();
+    assert_eq!(s.calls(), before + 1);
+    // Nothing is read ahead for a reader that jumps about, or before it has read on for a while.
+    let first = asked.iter().position(|(_, _, len)| *len > RANGE_BLOCK);
+    assert!(
+        first.is_some_and(|i| asked[i].1 >= AHEAD_AFTER - 2448 - 96),
+        "{asked:?}"
+    );
+}
+
+#[test]
+fn a_fault_ahead_is_not_the_readers_yet() {
+    /// Reads fail from here on.
+    const BAD: u64 = 400_000;
+    struct Faulty(Vec<u8>);
+    impl RangeSource for Faulty {
+        fn read_range(&self, _: &str, off: u64, len: u64) -> io::Result<RangePart> {
+            if off + len > BAD {
+                return Err(io::Error::other("a bad place"));
+            }
+            Ok(RangePart {
+                bytes: self.0[off as usize..(off + len) as usize].to_vec(),
+                total: self.0.len() as u64,
+            })
+        }
+    }
+    let fs = RangeFs::new(Arc::new(Faulty(vec![7; 1 << 20])));
+    let f = fs.open(Path::new("/x.bin")).unwrap();
+    let mut b = vec![0u8; 1000];
+    // Every block before the fault reads, though reading ahead would run into it.
+    let good = BAD / RANGE_BLOCK * RANGE_BLOCK;
+    let mut at = 0;
+    while at + 1000 <= good {
+        assert_eq!(f.read_at(&mut b, at).unwrap(), 1000, "at {at}");
+        at += 1000;
+    }
+    assert!(f.read_at(&mut b, BAD).is_err());
 }
 
 #[test]
