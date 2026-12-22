@@ -77,6 +77,42 @@ impl DiscSettings {
     }
 }
 
+/// The field of a disc's item that says what is on it, as an administrator chose: a movie or a TV series. It is
+/// also the facet a library groups and filters its discs by ([`content_facet`]).
+pub const CONTENT_FIELD: &str = "content";
+
+/// What a disc module's `extends.scan.facets` lists for [`CONTENT_FIELD`].
+pub fn content_facet() -> Value {
+    json!({ "id": CONTENT_FIELD, "label": "What's on the disc" })
+}
+
+impl DiscSettings {
+    /// What is on the disc, in the words people see; `None` when it is worked out from the name. A module gives it in
+    /// the fields of its `scanDescribe` answer, under [`CONTENT_FIELD`].
+    pub fn content_words(&self) -> Option<&'static str> {
+        match self.content.as_str() {
+            "movie" => Some("Movie"),
+            "tv" => Some("TV series"),
+            _ => None,
+        }
+    }
+}
+
+/// Says on the disc's item what is on it, at once and not at the next scan: for a module's `settings_saved`. Back to
+/// automatic takes it away. A host that refuses it (4xx) leaves the item as it was, which is no reason to fail the
+/// save.
+pub async fn say_content(cx: &Cx, item: &str, s: &DiscSettings) -> Result<(), Problem> {
+    let name = format!("{}.{CONTENT_FIELD}", cx.module_id());
+    let patch = witty::host::ItemPatch {
+        fields: BTreeMap::from([(name, json!(s.content_words()))]),
+        ..Default::default()
+    };
+    match cx.host_as_module().update_item(item, &patch).await {
+        Err(p) if p.status >= 500 => Err(p),
+        _ => Ok(()),
+    }
+}
+
 /// The query string for an item's `playRoute`: `mode=menu` or `mode=title`, and `fx=on` or `fx=off`, joined with
 /// `&`; empty when both are the server's default.
 pub fn play_query(s: &DiscSettings) -> String {

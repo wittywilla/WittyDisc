@@ -142,3 +142,31 @@ fn nothing_here_decrypts() {
         );
     }
 }
+
+/// Lines are said only inside a session's call, only of a wanted topic, and never without end.
+#[test]
+fn a_session_says_what_is_wanted_and_no_more() {
+    use crate::log::*;
+    use std::sync::Mutex;
+    static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    log_to(Log {
+        wanted: |t| t == NAV,
+        write: |t, l| SAID.lock().unwrap().push(format!("{t} {l}")),
+    });
+    note(NAV, || "outside".into());
+    in_session(3, || {
+        note(MENUS, || panic!("made though nobody wants it"));
+        note(NAV, || "a step".into());
+        quietly(|| note(NAV, || "ahead".into()));
+        note(NAV, || "another".into());
+    });
+    assert_eq!(
+        SAID.lock().unwrap().drain(..).collect::<Vec<_>>(),
+        ["nav disc session 3: a step", "nav disc session 3: another"]
+    );
+    in_session(4, || (0..5000).for_each(|n| note(NAV, || n.to_string())));
+    let said = std::mem::take(&mut *SAID.lock().unwrap());
+    assert_eq!(said.len(), MOST_LINES as usize);
+    assert!(said.last().unwrap().ends_with("left out"));
+    assert_eq!(word("menu\n/home/x"), "menuhomex");
+}

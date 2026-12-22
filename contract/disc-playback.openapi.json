@@ -726,6 +726,13 @@
             "minimum": 0,
             "maximum": 8,
             "description": "The DVD parental level to play at (1 to 8), choosing a disc's parental version of a film. Stricter than the module's limit is kept; looser is held to the limit. 0 or left out: the module's limit."
+          },
+          "hdr": {
+            "enum": [
+              "keep",
+              "normal"
+            ],
+            "description": "What to do with a high-dynamic-range picture: keep it, or make it one for an ordinary screen. Left out, the server goes by the screen."
           }
         }
       },
@@ -870,6 +877,17 @@
           },
           "token": {
             "type": "string"
+          },
+          "without": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "secondaryVideo",
+                "secondaryAudio",
+                "hdr"
+              ]
+            },
+            "description": "What the presentation asks for that this server can't do: the stream is without it. Absent when nothing is missing."
           }
         },
         "required": [
@@ -1080,6 +1098,12 @@
           "pictureHeight": {
             "type": "integer",
             "description": "The picture's height in lines, when known."
+          },
+          "secondAudio": {
+            "$ref": "#/components/schemas/SecondAudio"
+          },
+          "secondVideo": {
+            "$ref": "#/components/schemas/SecondVideo"
           }
         },
         "required": [
@@ -1268,7 +1292,11 @@
                 "pause",
                 "audio",
                 "subtitle",
-                "angle"
+                "angle",
+                "secondaryAudio",
+                "secondaryVideo",
+                "secondaryAudioChange",
+                "secondaryVideoChange"
               ]
             }
           },
@@ -1277,6 +1305,28 @@
             "items": {
               "type": "string"
             }
+          },
+          "secondaryAudio": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Track"
+            },
+            "description": "The second sounds the disc lets go with what is playing, such as a commentary to mix in. Absent when there are none."
+          },
+          "secondaryAudioStream": {
+            "type": "integer",
+            "description": "The second sound being mixed in. Absent: off."
+          },
+          "secondaryVideo": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Track"
+            },
+            "description": "The second pictures the disc has here (picture in picture). Absent when there are none."
+          },
+          "secondaryVideoStream": {
+            "type": "integer",
+            "description": "The second picture showing. Absent: off."
           }
         }
       },
@@ -1376,6 +1426,8 @@
               "audio",
               "subtitle",
               "angle",
+              "secondaryAudio",
+              "secondaryVideo",
               "tick",
               "pointer"
             ]
@@ -1409,7 +1461,8 @@
             "type": "integer"
           },
           "stream": {
-            "type": "integer"
+            "type": "integer",
+            "description": "The stream, by its n. With type secondaryAudio or secondaryVideo, on says whether it is mixed in or shown."
           },
           "on": {
             "type": "boolean"
@@ -1695,6 +1748,66 @@
             "$ref": "#/components/schemas/DiscNames"
           }
         }
+      },
+      "SecondAudio": {
+        "type": "object",
+        "description": "A sound mixed into the media's own, such as a Blu-ray's commentary.",
+        "properties": {
+          "media": {
+            "$ref": "#/components/schemas/Media",
+            "description": "Where it is read from, when it isn't in the first media."
+          },
+          "audio": {
+            "type": "integer"
+          },
+          "at": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Seconds into the first media at which it begins. Left out: 0."
+          }
+        },
+        "required": [
+          "audio"
+        ]
+      },
+      "SecondVideo": {
+        "type": "object",
+        "description": "A picture over the media's own, placed in shares of that picture.",
+        "properties": {
+          "media": {
+            "$ref": "#/components/schemas/Media",
+            "description": "Where it is read from, when it isn't in the first media."
+          },
+          "video": {
+            "type": "integer"
+          },
+          "at": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Seconds into the first media at which it begins. Left out: 0."
+          },
+          "x": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "y": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "video",
+          "x",
+          "y",
+          "width"
+        ]
       }
     },
     "responses": {

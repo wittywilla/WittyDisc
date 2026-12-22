@@ -31,12 +31,13 @@ use witty_disc_fs::{DiscFs, Listed};
 use witty_disc_session::{Action, Info, Opener, Prefs, Presentation, Start, SubEvent};
 
 pub use dialogs::{
-    DiscNames, DiscSettings, StoredLabels, disc_names, disc_play_query, disc_settings,
-    manifest_fragment, names_key, play_query, settings_key,
+    CONTENT_FIELD, DiscNames, DiscSettings, StoredLabels, content_facet, disc_names,
+    disc_play_query, disc_settings, manifest_fragment, names_key, play_query, say_content,
+    settings_key,
 };
 pub use files::{HostFiles, host_disc};
 pub use manager::{Discs, Limits};
-pub use stream::{Picture, Started, Stream, StreamOptions, Streamer};
+pub use stream::{Picture, Started, Stream, StreamOptions, Streamer, put_seconds, transcode};
 pub use thumbs::Labels;
 
 /// What a disc module tells the routes.
@@ -147,6 +148,9 @@ pub struct OpenRequest {
     /// The viewer turned off the disc's locks (no seeking, chapter skip, pause, audio, subtitle or angle change).
     #[serde(default)]
     pub ignore_locks: bool,
+    /// What to do with a high-dynamic-range picture: `keep` or `normal`. Left out, the server goes by the screen.
+    #[serde(default)]
+    pub hdr: String,
     /// The DVD parental level (1 to 8) to play at, which chooses a disc's parental version of a film. It can be
     /// stricter than the module's limit, never looser; 0 is the module's limit.
     #[serde(default)]
@@ -191,6 +195,17 @@ pub struct Answer {
 /// The routes, to give `witty::Module::routes` (merged with the module's own).
 pub fn routes(cfg: Config) -> Router {
     let discs = Arc::new(Discs::new(cfg.limits));
+    routes_of(cfg, discs)
+}
+
+/// The same over open discs the module holds too, to close those a person may no longer see
+/// ([`Discs::limits_changed`]). The limits are the ones `discs` was made with.
+pub fn routes_of(cfg: Config, discs: Arc<Discs>) -> Router {
+    // The topics an administrator can turn on, which the module's manifest declares.
+    witty_disc_session::log::log_to(witty_disc_session::log::Log {
+        wanted: witty::logs,
+        write: |topic, line| witty::log("info", topic, line),
+    });
     let st = Arc::new(State {
         cfg,
         discs,
@@ -466,11 +481,14 @@ impl State {
         prefs.wide = b.wide.unwrap_or(true);
         prefs.angle = b.angle;
         prefs.ignore_locks = b.ignore_locks;
+        if matches!(b.hdr.as_str(), "keep" | "normal") {
+            prefs.hdr = b.hdr;
+        }
         prefs.dvd_parental = parental_level(prefs.dvd_parental, b.parental);
         let fs = self.cfg.disc(&cx, &item).await?;
         let chosen = self.cfg.chosen_main(&cx, &item).await?;
         let start = b.start.unwrap_or(Start::Disc);
-        let (id, p, info) = self
+        let (id, mut p, info) = self
             .discs
             .open(
                 person(&cx),
@@ -481,7 +499,7 @@ impl State {
                 self.cfg.opener.clone(),
             )
             .await?;
-        let stream = self.stream(&cx, &id, &p).await?;
+        let stream = self.stream(&cx, &id, &mut p).await?;
         let music = self.music(&cx, &id, &p).await?;
         let chapter_names = self.names(&cx, &item, &p).await;
         Ok(Json(Answer {
@@ -498,16 +516,34 @@ impl State {
         &self,
         cx: &Cx,
         sid: &str,
-        p: &Presentation,
+        p: &mut Presentation,
     ) -> Result<Option<Stream>, Problem> {
         let Some(e) = self.discs.get(sid) else {
             return Ok(None);
         };
-        stream::for_presentation(self.cfg.streamer.as_ref(), cx, &e, p).await
+        let had = p
+            .media
+            .as_ref()
+            .is_some_and(|m| stream::reuse(&e, &m.token).is_some());
+        let st = stream::for_presentation(self.cfg.streamer.as_ref(), cx, &e, p).await?;
+        // Said once, with the stream it is missing from.
+        if !had
+            && p.reason.is_empty()
+            && let Some(st) = &st
+        {
+            p.reason = stream::missing(&st.without);
+        }
+        stream::prepare_next(&self.cfg.streamer, cx, &e, p);
+        Ok(st)
     }
 
-    async fn answer(&self, cx: &Cx, sid: String, p: Presentation) -> Result<Json<Answer>, Problem> {
-        let stream = self.stream(cx, &sid, &p).await?;
+    async fn answer(
+        &self,
+        cx: &Cx,
+        sid: String,
+        mut p: Presentation,
+    ) -> Result<Json<Answer>, Problem> {
+        let stream = self.stream(cx, &sid, &mut p).await?;
         let music = self.music(cx, &sid, &p).await?;
         let item = self
             .discs

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::OpenFiles;
 use witty::web::{HeaderMap, header};
 use witty::{HostClient, Problem, host};
-use witty_disc_fs::{CachedImage, DiscFs, Image, Listed, from_listed};
+use witty_disc_fs::{CachedImage, DiscCache, DiscFs, Image, Listed, from_listed};
 
 /// One of an item's files, read a range at a time through the Host API (`readItemFile`, capability `media.read`).
 pub struct HostFiles {
@@ -116,18 +116,18 @@ pub(crate) async fn open_disc(
             it.kind,
         ));
     }
+    // One cache for the whole disc: a folder of a hundred files takes no more memory than an image.
+    let cache = Arc::new(DiscCache::small());
     let listed: Vec<Listed> = it
         .files
         .iter()
         .map(|f| Listed {
             path: file_path(f).to_string(),
             size: f.size,
-            reader: Arc::new(CachedImage::small(HostFiles::new(
-                host.clone(),
-                item,
-                f.index,
-                f.size,
-            ))) as Arc<dyn Image>,
+            reader: Arc::new(CachedImage::of(
+                &cache,
+                HostFiles::new(host.clone(), item, f.index, f.size),
+            )) as Arc<dyn Image>,
         })
         .collect();
     let label = it.title.clone();

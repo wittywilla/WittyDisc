@@ -167,6 +167,46 @@ pub struct Media {
     /// The picture's height in lines, 0 when unknown; with the module's highest height, it says whether to scale.
     #[serde(rename = "pictureHeight", skip_serializing_if = "is_zero_i")]
     pub picture_height: i64,
+    /// A sound to mix into the first: a commentary on a Blu-ray, for one. A player that can't says so.
+    #[serde(rename = "secondAudio", skip_serializing_if = "Option::is_none")]
+    pub second_audio: Option<SecondAudio>,
+    /// A picture to show over the first (picture in picture). A player that can't says so.
+    #[serde(rename = "secondVideo", skip_serializing_if = "Option::is_none")]
+    pub second_video: Option<SecondVideo>,
+}
+
+/// A sound mixed into a media's own.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SecondAudio {
+    /// Where it is read from, when it isn't in the first media.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media: Option<Box<Media>>,
+    /// Its stream id or PID.
+    pub audio: i64,
+    /// Seconds into the first media at which it begins.
+    #[serde(skip_serializing_if = "is_zero_f")]
+    pub at: f64,
+}
+
+/// A picture over a media's own, placed in shares of that picture.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SecondVideo {
+    /// Where it is read from, when it isn't in the first media.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media: Option<Box<Media>>,
+    /// Its stream id or PID.
+    pub video: i64,
+    /// Seconds into the first media at which it begins.
+    #[serde(skip_serializing_if = "is_zero_f")]
+    pub at: f64,
+    /// Its left edge, 0 to 1.
+    pub x: f64,
+    /// Its top edge, 0 to 1.
+    pub y: f64,
+    /// Its width, more than 0; `x` and `width` together are at most 1. Its height follows its shape.
+    pub width: f64,
 }
 
 /// One stretch of the stream with its place on the timeline. Each may restart
@@ -330,12 +370,32 @@ pub struct TitleView {
     /// How many angles there are.
     pub angles: i64,
     /// What the disc forbids here: seek, chapter, skip, pause, audio,
-    /// subtitle, angle.
+    /// subtitle, angle, and for a second sound or picture secondaryAudio and
+    /// secondaryVideo (turning it on or off), secondaryAudioChange and
+    /// secondaryVideoChange (choosing another).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub locks: Vec<String>,
     /// The DVD colour table for its subtitles, as RRGGBB.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub palette: Vec<String>,
+    /// The second sounds the disc lets go with what is playing, such as a commentary to mix in.
+    #[serde(rename = "secondaryAudio", skip_serializing_if = "Vec::is_empty")]
+    pub secondary_audio: Vec<Track>,
+    /// The second sound being mixed in, none for off.
+    #[serde(
+        rename = "secondaryAudioStream",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub secondary_audio_n: Option<i64>,
+    /// The second pictures the disc has here (picture in picture).
+    #[serde(rename = "secondaryVideo", skip_serializing_if = "Vec::is_empty")]
+    pub secondary_video: Vec<Track>,
+    /// The second picture showing, none for off.
+    #[serde(
+        rename = "secondaryVideoStream",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub secondary_video_n: Option<i64>,
 }
 
 /// One audio or subtitle stream.
@@ -467,6 +527,10 @@ pub struct Prefs {
     /// presentation's reason says why. Locks are still reported in `TitleView.locks` either way.
     #[serde(rename = "ignoreLocks", skip_serializing_if = "is_false")]
     pub ignore_locks: bool,
+    /// What the viewer wants done with a high-dynamic-range picture: `keep`, `normal` (made for an ordinary
+    /// screen), or empty to leave it to the server, which goes by the screen.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub hdr: String,
 }
 
 /// How to start a disc.
@@ -514,7 +578,8 @@ pub enum Start {
 #[serde(default)]
 pub struct Action {
     /// `press`, `select`, `key`, `ended`, `title`, `menu`, `resume`,
-    /// `chapter`, `audio`, `subtitle`, `angle`, `tick` or `pointer`.
+    /// `chapter`, `audio`, `subtitle`, `angle`, `secondaryAudio`,
+    /// `secondaryVideo`, `tick` or `pointer`.
     #[serde(rename = "type")]
     pub kind: String,
     /// The button.
@@ -593,6 +658,12 @@ pub trait Session: Send {
     fn current(&self) -> Presentation;
     /// Takes an input (Go's `Do`).
     fn do_action(&mut self, a: Action) -> Presentation;
+    /// The clip that plays after the one showing when nobody does anything, when the disc says so already: a menu
+    /// that follows its intro. Asking changes nothing. A caller that makes streams prepares it early, so the menus go
+    /// on without a gap. `None` when what comes next isn't a menu's clip, or can't be known.
+    fn upcoming(&mut self) -> Option<Media> {
+        None
+    }
     /// Finds where to start decoding for a time.
     fn locate(&mut self, sec: f64) -> Result<Location, BoxError>;
     /// A PNG of the menu with key `art`: `overlay`, `highlight` (button `n`, frame `f`) or `effect` (picture `n`).

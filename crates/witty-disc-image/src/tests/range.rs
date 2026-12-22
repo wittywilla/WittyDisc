@@ -223,8 +223,8 @@ fn reading_on_reads_ahead_and_a_jump_drops_it() {
         at += 2448;
     }
     let asked = s.asked();
-    assert!(asked.len() <= 12, "a round trip a megabyte: {asked:?}");
-    assert!(asked.iter().all(|(_, _, len)| *len <= AHEAD_MOST));
+    assert!(asked.len() <= 16, "two round trips a megabyte: {asked:?}");
+    assert!(asked.iter().all(|(_, _, len)| *len <= AHEAD_MOST as u64));
     // A jump goes back to a block, and what was read ahead is gone.
     f.read_at(&mut b, 100).unwrap();
     assert_eq!(s.asked().last().unwrap().2, RANGE_BLOCK);

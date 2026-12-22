@@ -12,6 +12,7 @@ miniz_oxide = "0.8"
 serde.workspace = true
 sha1 = { version = "0.10", optional = true }
 base64 = { version = "0.22", optional = true }
+witty-isofs = { path = "../witty-isofs" }
 
 [features]
 # The CD-audio side: CD-TEXT, CD+G, the FLAC reader and writer (and CHD's FLAC hunks), gapless
@@ -21,7 +22,6 @@ base64 = { version = "0.22", optional = true }
 audio = ["dep:sha1", "dep:base64"]
 
 [dev-dependencies]
-witty-isofs = { path = "../witty-isofs" }
 serde_json.workspace = true
 tempfile = "3"
 
