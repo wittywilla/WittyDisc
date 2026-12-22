@@ -31,35 +31,41 @@ async fn opening_a_disc_only_evicts_your_own_first() {
         .map(|i| {
             Entry::for_test(
                 &format!("{}", (b'a' + i) as char),
-                7,
+                Some("7"),
                 used(now, minutes(u64::from(i))),
             )
         })
         .collect();
-    all.push(Entry::for_test("other", 8, used(now, minutes(60))));
+    all.push(Entry::for_test("other", Some("8"), used(now, minutes(60))));
     // Account 7 is at its limit, and goes first: its own oldest, not someone else's older one.
     assert_eq!(
-        who_makes_way(&all, 7, &l).map(|e| e.id.clone()).as_deref(),
+        who_makes_way(&all, Some("7"), &l)
+            .map(|e| e.id.clone())
+            .as_deref(),
         Some("d")
     );
     // Someone with room, while the server has room: nobody goes.
-    assert!(who_makes_way(&all, 8, &l).is_none());
+    assert!(who_makes_way(&all, Some("8"), &l).is_none());
     let more = l.max - all.len();
     for i in 0..more {
         all.push(Entry::for_test(
             &format!("m{i}"),
-            100 + i as i64,
+            Some(&(100 + i).to_string()),
             used(now, minutes(1)),
         ));
     }
     // The server is full: whoever has left theirs longest.
     assert_eq!(
-        who_makes_way(&all, 8, &l).map(|e| e.id.clone()).as_deref(),
+        who_makes_way(&all, Some("8"), &l)
+            .map(|e| e.id.clone())
+            .as_deref(),
         Some("other")
     );
     // No account: only the server's limit counts.
     assert_eq!(
-        who_makes_way(&all, 0, &l).map(|e| e.id.clone()).as_deref(),
+        who_makes_way(&all, None, &l)
+            .map(|e| e.id.clone())
+            .as_deref(),
         Some("other")
     );
 }
@@ -73,11 +79,11 @@ async fn sweep_only_while_discs_are_open() {
     };
     let d = Arc::new(Discs::new(l));
     assert!(!d.sweeping(), "sweeping with nothing open");
-    d.insert(Entry::for_test("old", 1, Instant::now()));
+    d.insert(Entry::for_test("old", Some("1"), Instant::now()));
     d.start_sweep();
     d.start_sweep(); // once, however often it's asked
     tokio::time::sleep(minutes(20)).await;
-    d.insert(Entry::for_test("fresh", 1, Instant::now()));
+    d.insert(Entry::for_test("fresh", Some("1"), Instant::now()));
     tokio::time::sleep(minutes(11) + Duration::from_secs(1)).await;
     assert!(
         d.count() == 1 && d.get("old").is_none(),
@@ -188,7 +194,7 @@ async fn open_act_and_close_a_disc() {
     let d = Arc::new(Discs::new(Limits::default()));
     let (id, p, info) = d
         .open(
-            5,
+            Some("5".into()),
             "42",
             empty_disc(),
             Prefs::default(),
@@ -201,7 +207,7 @@ async fn open_act_and_close_a_disc() {
     assert_eq!(p.kind, "title");
     assert!(info.has_menus);
     let e = d.get(&id).unwrap();
-    assert_eq!((e.owner, e.item.as_str()), (5, "42"));
+    assert_eq!((e.owner.as_deref(), e.item.as_str()), (Some("5"), "42"));
     let p = run(&e, |s| {
         s.do_action(Action {
             kind: "key".into(),
@@ -237,7 +243,7 @@ async fn the_fifth_disc_of_an_account_closes_its_oldest() {
     for _ in 0..5 {
         let (id, _, _) = d
             .open(
-                9,
+                Some("9".into()),
                 "1",
                 empty_disc(),
                 Prefs::default(),
@@ -261,7 +267,14 @@ async fn protected_discs_are_refused_plainly() {
         Err(Box::new(RefusalError::new(CODE_PROTECTED, MSG_DVD_PROTECTED)) as BoxError)
     });
     let e = d
-        .open(1, "1", empty_disc(), Prefs::default(), Start::Disc, o)
+        .open(
+            Some("1".into()),
+            "1",
+            empty_disc(),
+            Prefs::default(),
+            Start::Disc,
+            o,
+        )
         .await
         .unwrap_err();
     assert_eq!(
@@ -270,7 +283,14 @@ async fn protected_discs_are_refused_plainly() {
     );
     let o: Opener = Arc::new(|_, _, _| Err("bad IFO".into()));
     let e = d
-        .open(1, "1", empty_disc(), Prefs::default(), Start::Disc, o)
+        .open(
+            Some("1".into()),
+            "1",
+            empty_disc(),
+            Prefs::default(),
+            Start::Disc,
+            o,
+        )
         .await
         .unwrap_err();
     assert_eq!(e.status, 422);
@@ -279,7 +299,7 @@ async fn protected_discs_are_refused_plainly() {
 
 #[test]
 fn a_stream_is_kept_while_its_token_is_the_same() {
-    let e = Entry::for_test("s", 1, Instant::now());
+    let e = Entry::for_test("s", Some("1"), Instant::now());
     assert!(reuse(&e, "t1").is_none());
     let st = Stream {
         url: "/api/hls/x/master.m3u8".into(),
@@ -525,7 +545,7 @@ async fn a_disc_without_java_says_its_applications_are_gone() {
     let d = Arc::new(Discs::new(Limits::default()));
     let (id, _, _) = d
         .open(
-            5,
+            Some("5".into()),
             "42",
             empty_disc(),
             Prefs::default(),
@@ -557,10 +577,13 @@ async fn a_disc_without_java_says_its_applications_are_gone() {
 #[test]
 fn only_the_person_who_opened_a_disc_uses_its_session() {
     use crate::may_use;
-    assert!(may_use(5, 5));
-    assert!(!may_use(5, 6), "another profile with the id");
-    assert!(!may_use(5, 0), "no one signed in");
-    assert!(!may_use(0, 5), "the module's own session");
+    assert!(may_use(Some("5"), Some("5")));
+    assert!(
+        !may_use(Some("5"), Some("6")),
+        "another profile with the id"
+    );
+    assert!(!may_use(Some("5"), None), "no one signed in");
+    assert!(!may_use(None, Some("5")), "the module's own session");
 }
 
 #[test]
