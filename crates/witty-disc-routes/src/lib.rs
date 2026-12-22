@@ -168,7 +168,7 @@ pub fn routes(cfg: Config) -> Router {
             }),
         )
         .route(
-            "/views/disc-settings/{item}",
+            "/dialogs/disc-settings/{item}",
             get({
                 let st = s(&st);
                 move |cx: Cx, Path(item): Path<String>| async move {
@@ -183,7 +183,7 @@ pub fn routes(cfg: Config) -> Router {
             }),
         )
         .route(
-            "/views/disc-names/{item}",
+            "/dialogs/disc-names/{item}",
             get({
                 let st = s(&st);
                 move |cx: Cx, Path(item): Path<String>| async move { st.names_dialog(cx, item).await }

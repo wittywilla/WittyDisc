@@ -241,10 +241,10 @@ const ROUTES: [(&str, &str, &[&str]); 16] = [
     ("get", "/sessions/{sid}/subpic/{key}", &["sid", "key"]),
     ("get", "/sessions/{sid}/bdj", &["sid"]),
     ("get", "/sessions/{sid}/bdj/frame", &["sid"]),
-    ("get", "/views/disc-settings/{item}", &["item"]),
-    ("put", "/views/disc-settings/{item}", &["item"]),
-    ("get", "/views/disc-names/{item}", &["item"]),
-    ("put", "/views/disc-names/{item}", &["item"]),
+    ("get", "/dialogs/disc-settings/{item}", &["item"]),
+    ("put", "/dialogs/disc-settings/{item}", &["item"]),
+    ("get", "/dialogs/disc-names/{item}", &["item"]),
+    ("put", "/dialogs/disc-names/{item}", &["item"]),
     ("get", "/test/play-query/{item}", &["item"]),
 ];
 
@@ -762,7 +762,7 @@ fn options(form: &Value, field: &str) -> Vec<String> {
 async fn the_settings_dialog_answers_its_fields_and_defaults_for_everyone() {
     let (_d, h) = start();
     for (who, editable) in [(sam(), false), (admin(), true)] {
-        let a = get(&h, &who, "/views/disc-settings/7").await;
+        let a = get(&h, &who, "/dialogs/disc-settings/7").await;
         assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
         let v = a.json();
         assert_eq!(v["title"], "Disc settings");
@@ -784,18 +784,18 @@ async fn the_settings_dialog_answers_its_fields_and_defaults_for_everyone() {
 async fn a_saved_setting_shows_again_and_feeds_the_play_query() {
     let (_d, h) = start();
     let want = json!({"content": "tv", "playMode": "menu", "insertFx": "off"});
-    let a = put(&h, &admin(), "/views/disc-settings/7", want.clone()).await;
+    let a = put(&h, &admin(), "/dialogs/disc-settings/7", want.clone()).await;
     assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
     assert_eq!(a.json(), want);
     // Everyone sees it when they open the dialog again.
-    let v = get(&h, &sam(), "/views/disc-settings/7").await.json();
+    let v = get(&h, &sam(), "/dialogs/disc-settings/7").await.json();
     assert_eq!(v["values"], want);
     let q = get(&h, &sam(), "/test/play-query/7").await;
     assert_eq!(String::from_utf8_lossy(&q.body), "mode=menu&fx=off");
     // Back to the defaults: no query.
     let off = json!({"content": "", "playMode": "", "insertFx": ""});
     assert_eq!(
-        put(&h, &admin(), "/views/disc-settings/7", off)
+        put(&h, &admin(), "/dialogs/disc-settings/7", off)
             .await
             .status,
         200
@@ -817,7 +817,7 @@ async fn saving_a_discs_settings_sets_its_play_route_again() {
     };
     let menu = json!({"content": "", "playMode": "menu", "insertFx": "off"});
     assert_eq!(
-        put(&h, &admin(), "/views/disc-settings/7", menu)
+        put(&h, &admin(), "/dialogs/disc-settings/7", menu)
             .await
             .status,
         200
@@ -829,7 +829,7 @@ async fn saving_a_discs_settings_sets_its_play_route_again() {
     // Back to the defaults: the plain route.
     let off = json!({"content": "", "playMode": "", "insertFx": ""});
     assert_eq!(
-        put(&h, &admin(), "/views/disc-settings/7", off)
+        put(&h, &admin(), "/dialogs/disc-settings/7", off)
             .await
             .status,
         200
@@ -847,13 +847,13 @@ async fn a_setting_that_is_not_a_choice_is_refused_and_keeps_what_was_there() {
         json!({"content": "game"}),
     ] {
         assert_eq!(
-            put(&h, &admin(), "/views/disc-settings/7", bad)
+            put(&h, &admin(), "/dialogs/disc-settings/7", bad)
                 .await
                 .status,
             422
         );
     }
-    let v = get(&h, &admin(), "/views/disc-settings/7").await.json();
+    let v = get(&h, &admin(), "/dialogs/disc-settings/7").await.json();
     assert_eq!(
         v["values"],
         json!({"content": "", "playMode": "", "insertFx": ""})
@@ -864,7 +864,7 @@ async fn a_setting_that_is_not_a_choice_is_refused_and_keeps_what_was_there() {
 #[tokio::test]
 async fn the_names_dialog_lists_the_film_its_scenes_and_the_bonus_titles() {
     let (_d, h) = start();
-    let v = get(&h, &sam(), "/views/disc-names/7").await.json();
+    let v = get(&h, &sam(), "/dialogs/disc-names/7").await.json();
     assert_eq!(v["title"], "Name titles and scenes");
     assert_eq!(v["editable"], false);
     assert_eq!(v["film"]["ttn"], 1);
@@ -881,9 +881,9 @@ async fn the_names_dialog_lists_the_film_its_scenes_and_the_bonus_titles() {
 async fn saved_names_show_again_and_feed_the_chapter_names_of_an_answer() {
     let (_d, h) = start();
     let names = json!({"titles": {"1": "  The Film "}, "chapters": {"1": {"1": "Opening", "3": "Finale", "2": "  "}}});
-    let a = put(&h, &admin(), "/views/disc-names/7", names).await;
+    let a = put(&h, &admin(), "/dialogs/disc-names/7", names).await;
     assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
-    let v = get(&h, &sam(), "/views/disc-names/7").await.json();
+    let v = get(&h, &sam(), "/dialogs/disc-names/7").await.json();
     assert_eq!(v["film"]["name"], "The Film");
     let scenes = v["film"]["scenes"].as_array().unwrap();
     assert_eq!(
@@ -921,7 +921,7 @@ async fn names_a_disc_cannot_have_are_refused() {
         json!({"titles": {"1": "x".repeat(201)}}),
     ] {
         assert_eq!(
-            put(&h, &admin(), "/views/disc-names/7", bad).await.status,
+            put(&h, &admin(), "/dialogs/disc-names/7", bad).await.status,
             422
         );
     }
@@ -932,8 +932,8 @@ async fn names_a_disc_cannot_have_are_refused() {
 async fn only_an_administrator_saves_either_dialog() {
     let (_d, h) = start();
     let bodies = [
-        ("/views/disc-settings/7", json!({"insertFx": "on"})),
-        ("/views/disc-names/7", json!({"titles": {"1": "Mine"}})),
+        ("/dialogs/disc-settings/7", json!({"insertFx": "on"})),
+        ("/dialogs/disc-names/7", json!({"titles": {"1": "Mine"}})),
     ];
     for (path, body) in &bodies {
         assert_eq!(
@@ -948,9 +948,9 @@ async fn only_an_administrator_saves_either_dialog() {
         );
     }
     // Nothing was kept.
-    let v = get(&h, &admin(), "/views/disc-settings/7").await.json();
+    let v = get(&h, &admin(), "/dialogs/disc-settings/7").await.json();
     assert_eq!(v["values"]["insertFx"], "");
-    let v = get(&h, &admin(), "/views/disc-names/7").await.json();
+    let v = get(&h, &admin(), "/dialogs/disc-names/7").await.json();
     assert_eq!(v["film"]["name"], "");
     h.stop().await;
 }
@@ -959,10 +959,10 @@ async fn only_an_administrator_saves_either_dialog() {
 async fn an_item_that_is_not_a_disc_has_no_dialogs() {
     let (_d, h) = start();
     for path in [
-        "/views/disc-settings/1", // a film
-        "/views/disc-settings/404",
-        "/views/disc-names/1",
-        "/views/disc-names/404",
+        "/dialogs/disc-settings/1", // a film
+        "/dialogs/disc-settings/404",
+        "/dialogs/disc-names/1",
+        "/dialogs/disc-names/404",
     ] {
         assert_eq!(get(&h, &admin(), path).await.status, 404, "{path}");
         assert_eq!(
@@ -1014,7 +1014,7 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
     // Asked with a title, it carries its scenes: each chapter's start, and an administrator's name for it.
     let names = json!({"titles": {}, "chapters": {"1": {"2": "The harbour"}}});
     assert_eq!(
-        put(&h, &admin(), "/views/disc-names/7", names).await.status,
+        put(&h, &admin(), "/dialogs/disc-names/7", names).await.status,
         200
     );
     let t1 = c
