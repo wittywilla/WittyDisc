@@ -16,7 +16,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-miniz_oxide = "0.8"
+miniz_oxide = "0.9"
 witty-isofs = { path = "../crates/witty-isofs" }
 witty-disc-image = { path = "../crates/witty-disc-image", features = ["audio"] }
 witty-disc-wire = { path = "../crates/witty-disc-wire" }
