@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use witty::{Cx, Module, Problem};
 use witty_disc_session::{Info, Media, Presentation, Start, TitleInfo};
 
-use crate::{Config, files::host_disc, stream, thumbs};
+use crate::{Config, stream, thumbs, with_main};
 
 /// The feature's name.
 pub const NAME: &str = "disc.playback";
@@ -197,7 +197,7 @@ async fn with_disc<T: Send + 'static>(
     item: &str,
     f: impl FnOnce(&mut dyn witty_disc_session::Session) -> T + Send + 'static,
 ) -> Result<T, Problem> {
-    let fs = host_disc(cx.host().clone(), item, cfg.kinds).await?;
+    let fs = cfg.disc(cx, item).await?;
     let settings = cx.host().get_settings().await?;
     let prefs = (cfg.prefs)(&settings);
     let opener = cfg.opener.clone();
@@ -215,8 +215,9 @@ async fn titles(cfg: Config, cx: Cx, q: Value) -> Result<Titles, Problem> {
     let asked_title = q.get("ttn").is_some();
     let ask: Ask = serde_json::from_value(q).map_err(|e| bad(&e.to_string()))?;
     let want = ask.ttn;
+    let main = cfg.chosen_main(&cx, &ask.item).await?;
     let (info, starts) = with_disc(&cfg, &cx, &ask.item, move |s| {
-        let info = s.info();
+        let info = with_main(s.info(), main);
         // Only the title asked for is started, to read its chapter starts: a disc may have hundreds. Each chapter
         // is started too, to know whether the disc plays it; no picture is made here.
         let starts = asked_title
@@ -312,8 +313,9 @@ async fn begin(
 ) -> Result<(TitleInfo, Media, Presentation), Problem> {
     let (ttn, chapter) = (ask.ttn, ask.chapter.max(0));
     let (from, to) = (ask.from, ask.to);
+    let main = cfg.chosen_main(cx, &ask.item).await?;
     with_disc(cfg, cx, &ask.item, move |s| {
-        let info = s.info();
+        let info = with_main(s.info(), main);
         let title = chosen(&info, ttn).cloned()?;
         if let Err(why) = check_cut(from, to, title.duration) {
             return Some(Err(why));
@@ -488,6 +490,21 @@ mod tests {
             picture_address("dvd", "7 a", 1, 2),
             "/api/v2/modules/dvd/discs/7%20a/thumb/1/2"
         );
+    }
+
+    #[test]
+    fn a_chosen_film_is_the_main_title_when_the_disc_has_it() {
+        let i = Info {
+            main: 2,
+            titles: vec![t(1, 60.0, false), t(2, 5400.0, true)],
+            ..Default::default()
+        };
+        let got = with_main(i.clone(), Some(1));
+        assert_eq!(got.main, 1);
+        assert_eq!(chosen(&got, 0).map(|t| t.n), Some(1));
+        assert!(got.titles[0].main && !got.titles[1].main);
+        assert_eq!(with_main(i.clone(), Some(9)).main, 2);
+        assert_eq!(with_main(i, None).main, 2);
     }
 
     #[test]

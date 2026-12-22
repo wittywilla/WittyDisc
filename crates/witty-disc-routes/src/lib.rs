@@ -27,6 +27,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use witty::web::{Json, Path, Query, Router, delete, get, header, post};
 use witty::{Cx, Problem, host};
+use witty_disc_fs::{DiscFs, Listed};
 use witty_disc_session::{Action, Info, Opener, Prefs, Presentation, Start, SubEvent};
 
 pub use dialogs::{
@@ -59,6 +60,54 @@ pub struct Config {
     /// module can set the item's play route again (see [`disc_play_query`]). A failure here fails the save's answer,
     /// though the settings are kept.
     pub settings_saved: Option<SettingsSaved>,
+    /// The title an administrator chose as a disc's film, when the module keeps such choices: it is the main title
+    /// of the sessions, of `disc.playback` and of the names dialog, in place of the engine's pick. `None`, or a
+    /// title the disc doesn't have, leaves the engine's.
+    pub main_title: Option<MainTitle>,
+    /// How an item's files become a disc, for a module that plays images `from_listed` doesn't read (a sheet with
+    /// its data file, raw sectors). `None` is `from_listed`. The engine still refuses a protected disc.
+    pub open_files: Option<OpenFiles>,
+}
+
+/// Makes a disc of an item's files, given the item's title: see [`Config::open_files`]. Called on a blocking thread.
+pub type OpenFiles =
+    Arc<dyn Fn(&str, Vec<Listed>) -> std::io::Result<Box<dyn DiscFs>> + Send + Sync>;
+
+/// Which title of an item's disc is its film: see [`Config::main_title`].
+pub type MainTitle = Arc<
+    dyn Fn(
+            Cx,
+            String,
+        ) -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = Result<Option<i64>, Problem>> + Send>,
+        > + Send
+        + Sync,
+>;
+
+impl Config {
+    /// Opens an item's disc from the host, the module's own way when it has one.
+    async fn disc(&self, cx: &Cx, item: &str) -> Result<Box<dyn DiscFs>, Problem> {
+        files::open_disc(cx.host().clone(), item, self.kinds, self.open_files.clone()).await
+    }
+
+    /// The film an administrator chose for `item`, if one did.
+    async fn chosen_main(&self, cx: &Cx, item: &str) -> Result<Option<i64>, Problem> {
+        match &self.main_title {
+            Some(f) => f(cx.clone(), item.to_string()).await,
+            None => Ok(None),
+        }
+    }
+}
+
+/// Makes `chosen` the disc's main title, when the disc has it.
+fn with_main(mut info: Info, chosen: Option<i64>) -> Info {
+    if let Some(n) = chosen.filter(|n| info.titles.iter().any(|t| t.n == *n)) {
+        info.main = n;
+        for t in &mut info.titles {
+            t.main = t.n == n;
+        }
+    }
+    info
 }
 
 /// What a module does when a disc's settings are saved: see [`Config::settings_saved`].
@@ -418,7 +467,8 @@ impl State {
         prefs.angle = b.angle;
         prefs.ignore_locks = b.ignore_locks;
         prefs.dvd_parental = parental_level(prefs.dvd_parental, b.parental);
-        let fs = host_disc(cx.host().clone(), &item, self.cfg.kinds).await?;
+        let fs = self.cfg.disc(&cx, &item).await?;
+        let chosen = self.cfg.chosen_main(&cx, &item).await?;
         let start = b.start.unwrap_or(Start::Disc);
         let (id, p, info) = self
             .discs
@@ -438,7 +488,7 @@ impl State {
             session_id: id,
             presentation: p,
             stream,
-            info: Some(info),
+            info: Some(with_main(info, chosen)),
             chapter_names,
             music,
         }))
@@ -517,7 +567,9 @@ impl State {
                     Some(c) => c,
                     None => {
                         // Not a disc of this module, or gone: no picture. A host that can't answer says so.
-                        let fs = host_disc(cx.host().clone(), &item, self.cfg.kinds)
+                        let fs = self
+                            .cfg
+                            .disc(&cx, &item)
                             .await
                             .map_err(|e| if e.status < 500 { none() } else { e })?;
                         let settings = cx.host().get_settings().await?;

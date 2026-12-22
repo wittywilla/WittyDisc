@@ -203,6 +203,23 @@ fn places_name_the_file_the_bytes_are_in() {
     assert_eq!(p.source, "Films/disc.ISO");
     assert_eq!(p.extents, vec![Extent::new(30 * S as i64, 4)]);
 
+    // An image that begins further on in another file, and one that is in no file as one run.
+    let inner = |begins| {
+        ImageFs::from_image("disc", dvd_iso(), size as u64)
+            .unwrap()
+            .inside("Films/disc.nrg", begins)
+    };
+    let p = inner(Some(300)).place("video_ts/video_ts.ifo").unwrap();
+    assert_eq!(p.source, "Films/disc.nrg");
+    assert_eq!(p.extents, vec![Extent::new(30 * S as i64 + 300, 4)]);
+    assert_eq!(
+        inner(None)
+            .place("video_ts/video_ts.ifo")
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::Unsupported
+    );
+
     // A served folder: each file is its own source, named as the host listed it.
     let d = from_listed(
         "Film",
