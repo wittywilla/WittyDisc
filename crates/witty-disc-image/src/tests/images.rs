@@ -428,6 +428,25 @@ pub(crate) fn mds(medium: u16, session_end: u32, tracks: &[MdsTrack]) -> Vec<u8>
     b
 }
 
+#[test]
+fn an_mds_footer_with_a_separator_in_its_extension_is_refused_not_a_panic() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = MdsTrack {
+        mode: 0xaa,
+        point: 1,
+        stored: 2048,
+        sub: false,
+        start: 0,
+        offset: 0,
+        extra: Some((0, 10)),
+    };
+    let mut desc = mds(0x01, 10, &[track]);
+    let name = desc.len() - 6;
+    desc[name..name + 5].copy_from_slice(b"*.m/f");
+    let sheet = write(dir.path(), "cd.mds", &desc);
+    assert!(Disc::open(Arc::new(StdFs), &sheet).is_err());
+}
+
 #[cfg(feature = "audio")]
 #[test]
 fn an_mds_cd_with_audio_and_data_opens_through_either_file() {
