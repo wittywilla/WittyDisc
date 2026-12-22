@@ -20,7 +20,6 @@ use witty::web::Json;
 use witty::{Cx, Problem, host};
 use witty_disc_session::Info;
 
-use crate::files::host_disc;
 use crate::{Labels, State};
 
 /// The longest name, in characters.
@@ -277,14 +276,15 @@ impl State {
 
     /// What the disc says about itself, read by opening it for a moment.
     async fn disc_info(&self, cx: &Cx, item: &str) -> Result<Info, Problem> {
-        let fs = host_disc(cx.host().clone(), item, self.cfg.kinds).await?;
+        let chosen = self.cfg.chosen_main(cx, item).await?;
+        let fs = self.cfg.disc(cx, item).await?;
         let prefs = (self.cfg.prefs)(&cx.host().get_settings().await?);
         let opener = self.cfg.opener.clone();
         tokio::task::spawn_blocking(move || {
             let mut s = opener(fs, false, prefs).map_err(|e| e.to_string())?;
             let info = s.info();
             let _ = s.close();
-            Ok::<_, String>(info)
+            Ok::<_, String>(crate::with_main(info, chosen))
         })
         .await
         .map_err(|e| e.to_string())

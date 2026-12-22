@@ -198,6 +198,8 @@ fn config() -> Config {
                     .await
             })
         })),
+        main_title: None,
+        open_files: None,
     }
 }
 

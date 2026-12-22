@@ -6,6 +6,7 @@
 use std::io;
 use std::sync::Arc;
 
+use crate::OpenFiles;
 use witty::web::{HeaderMap, header};
 use witty::{HostClient, Problem, host};
 use witty_disc_fs::{CachedImage, DiscFs, Image, Listed, from_listed};
@@ -93,6 +94,16 @@ pub async fn host_disc(
     item: &str,
     kinds: &[&str],
 ) -> Result<Box<dyn DiscFs>, Problem> {
+    open_disc(host, item, kinds, None).await
+}
+
+/// [`host_disc`], with the files made into a disc by `open` when the module gives one.
+pub(crate) async fn open_disc(
+    host: HostClient,
+    item: &str,
+    kinds: &[&str],
+    open: Option<OpenFiles>,
+) -> Result<Box<dyn DiscFs>, Problem> {
     let it = host
         .get_item(item, &host::GetItemParams::default())
         .await
@@ -121,10 +132,13 @@ pub async fn host_disc(
         .collect();
     let label = it.title.clone();
     // Indexing an image reads it, and reads block: off the runtime's thread.
-    tokio::task::spawn_blocking(move || from_listed(&label, listed))
-        .await
-        .map_err(|e| Problem::new(500, "DISC500", "The disc couldn't be read", e.to_string()))?
-        .map_err(|e| Problem::new(422, "DISC422", "This disc can't be read", e.to_string()))
+    tokio::task::spawn_blocking(move || match open {
+        Some(open) => open(&label, listed),
+        None => from_listed(&label, listed),
+    })
+    .await
+    .map_err(|e| Problem::new(500, "DISC500", "The disc couldn't be read", e.to_string()))?
+    .map_err(|e| Problem::new(422, "DISC422", "This disc can't be read", e.to_string()))
 }
 
 #[cfg(test)]
