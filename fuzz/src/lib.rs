@@ -199,7 +199,8 @@ pub fn exercise(d: Disc) {
     }
     // And a stretch in order, as playing does.
     for i in 1..16 {
-        let _ = s.read_at(&mut buf, i * buf.len() as i64);
+        let at = i * buf.len() as i64;
+        let _ = s.read_at(&mut buf, at);
     }
     let _ = s.wav(s.samples() / 2).read_at(&mut buf, 0);
 }
