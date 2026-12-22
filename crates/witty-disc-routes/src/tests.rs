@@ -352,6 +352,53 @@ async fn a_prepared_stream_is_used_once_and_only_while_the_host_has_it() {
     assert!(prepared(&e, "m-2").is_none(), "the host ended it");
 }
 
+/// A host that can't show a second picture, mix a second sound or map the range is asked again with one thing
+/// less each time, and what is missing is said. A refusal of any other kind is final.
+#[test]
+fn what_a_host_cant_do_is_left_out_and_said() {
+    use crate::stream::{less, missing, put_seconds};
+    let refusal = |code: &str| witty::Problem::new(501, code, "no", "");
+    let mut m = Media {
+        kind: "clip".into(),
+        second_audio: Some(SecondAudio {
+            audio: 0x1a00,
+            ..Default::default()
+        }),
+        second_video: Some(SecondVideo {
+            video: 0x1b00,
+            width: 0.25,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mut body = serde_json::json!({ "media": m });
+    put_seconds(&mut body);
+    assert!(
+        body["media"].get("secondAudio").is_none() && body["media"].get("secondVideo").is_none()
+    );
+    assert_eq!(body["secondAudio"]["audio"], 0x1a00);
+    assert_eq!(body["secondVideo"]["width"], 0.25);
+    let mut o = crate::StreamOptions {
+        hdr_as: "normal".into(),
+        ..Default::default()
+    };
+    assert_eq!(less(&refusal("WM4030"), &mut m, &mut o), None);
+    assert!(m.second_video.is_some() && m.second_audio.is_some());
+    let no = refusal("WM4061");
+    assert_eq!(less(&no, &mut m, &mut o), Some("secondaryVideo"));
+    assert_eq!(less(&no, &mut m, &mut o), Some("secondaryAudio"));
+    assert_eq!(less(&no, &mut m, &mut o), Some("hdr"));
+    assert_eq!(
+        less(&no, &mut m, &mut o),
+        None,
+        "nothing is left to leave out"
+    );
+    assert!(m.second_video.is_none() && m.second_audio.is_none() && o.hdr_as.is_empty());
+    assert_eq!(missing(&[]), "");
+    assert!(missing(&["secondaryAudio"]).contains("second sound"));
+    assert!(missing(&["secondaryVideo", "hdr"]).contains("dynamic range"));
+}
+
 #[test]
 fn stream_options_follow_the_media() {
     let m = Media {
@@ -430,14 +477,16 @@ fn keys_in(doc: &serde_json::Value, schema: &str, v: &serde_json::Value) {
 fn the_contract_has_every_field_the_types_send() {
     let doc: serde_json::Value = serde_json::from_str(CONTRACT).unwrap();
     let full = r#"{"kind":"menu","serial":1,"reason":"r","protected":true,"timerSec":1,"pause":true,"bdj":{"video":[1,2,3,4],"pointer":true},"music":{"type":"clip","token":"m","audio":4352},
-      "media":{"type":"clip","token":"t","container":"mpeg","files":["a"],"extents":[[0,0,1]],"segments":[{"bytes":1,"startSec":0,"durationSec":1,"basePts":1}],"video":224,"audio":128,"audioFirst":true,"frontOnly":true,"loop":true,"durationSec":1,"stillSec":1,"deinterlace":true,"aspect":"4:3","startSec":1,"startOffset":1,"startAt":1,"startPts":1,"hdr":true,"pictureHeight":2160},
+      "media":{"type":"clip","token":"t","container":"mpeg","files":["a"],"extents":[[0,0,1]],"segments":[{"bytes":1,"startSec":0,"durationSec":1,"basePts":1}],"video":224,"audio":128,"audioFirst":true,"frontOnly":true,"loop":true,"durationSec":1,"stillSec":1,"deinterlace":true,"aspect":"4:3","startSec":1,"startOffset":1,"startAt":1,"startPts":1,"hdr":true,"pictureHeight":2160,"secondAudio":{"media":{"type":"clip","token":"s","audio":6656},"audio":6656,"at":2},"secondVideo":{"media":{"type":"clip","token":"v"},"video":6912,"at":2,"x":0.5,"y":0.1,"width":0.25}},
       "menu":{"width":720,"height":480,"aspect":"4:3","buttons":[{"n":1,"x1":0,"y1":0,"x2":1,"y2":1,"up":1,"down":1,"left":1,"right":1,"auto":true,"lit":true,"frames":2,"fps":24,"num":3,"soundSelect":1,"soundPress":1}],"selected":1,"art":1,"hasOverlay":true,"hasHighlights":true,"buttonsFromSec":1,"buttonsUntilSec":1,"forcedAction":1,"actionAtSec":1,"inTitle":true,"popup":true,"closed":true,"userTimeoutSec":1,"hasSounds":true,"inEffect":[0.1]},
-      "title":{"ttn":1,"chapter":1,"durationSec":1,"startSec":1,"chapters":[0],"audio":[{"n":1,"language":"en","codec":"ac3","channels":6,"purpose":"x","id":128,"external":true}],"subtitles":[],"audioStream":1,"subtitleStream":-1,"frameW":720,"frameH":480,"aspect":"4:3","forcedStream":-1,"angle":1,"angles":2,"locks":["seek"],"palette":["000000"]}}"#;
+      "title":{"ttn":1,"chapter":1,"durationSec":1,"startSec":1,"chapters":[0],"audio":[{"n":1,"language":"en","codec":"ac3","channels":6,"purpose":"x","id":128,"external":true}],"subtitles":[],"audioStream":1,"subtitleStream":-1,"frameW":720,"frameH":480,"aspect":"4:3","forcedStream":-1,"angle":1,"angles":2,"locks":["seek"],"palette":["000000"],"secondaryAudio":[{"n":0,"language":"en"}],"secondaryAudioStream":0,"secondaryVideo":[{"n":0}],"secondaryVideoStream":0}}"#;
     let p: Presentation = serde_json::from_str(full).unwrap();
     let v = serde_json::to_value(&p).unwrap();
     keys_in(&doc, "Presentation", &v);
     keys_in(&doc, "Media", &v["media"]);
     keys_in(&doc, "Media", &v["music"]);
+    keys_in(&doc, "SecondAudio", &v["media"]["secondAudio"]);
+    keys_in(&doc, "SecondVideo", &v["media"]["secondVideo"]);
     let o = crate::stream::options(p.media.as_ref().unwrap(), &p, false);
     assert!(
         o.hdr && o.picture_height == 2160,

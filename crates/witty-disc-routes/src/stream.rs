@@ -25,6 +25,10 @@ pub struct Stream {
     /// The host's session of it (`transcode`'s answer), to end it by. Apps aren't told.
     #[serde(skip)]
     pub session: Option<String>,
+    /// What the media asks for that the host can't do, so the stream is without it: `secondaryVideo`,
+    /// `secondaryAudio`, `hdr`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub without: Vec<&'static str>,
 }
 
 /// What the stream should be, besides its bytes.
@@ -48,6 +52,8 @@ pub struct StreamOptions {
     pub start: f64,
     /// The picture is high dynamic range, to be tone-mapped for an ordinary screen.
     pub hdr: bool,
+    /// What the viewer wants done with such a picture: `keep`, `normal`, or empty for the host to decide.
+    pub hdr_as: String,
     /// The picture's height in lines, 0 when unknown.
     pub picture_height: i64,
     /// Seconds from `start` after which the stream ends by itself, 0 to play to the end: the transcode
@@ -92,10 +98,107 @@ pub fn options(media: &Media, p: &Presentation, low_power: bool) -> StreamOption
         low_power,
         start: media.start_sec,
         hdr: media.hdr,
+        hdr_as: String::new(),
         picture_height: media.picture_height,
         length: 0.0,
         max_height: 0,
     }
+}
+
+/// The same with what the viewer chose when the disc was opened.
+fn options_of(e: &Entry, media: &Media, p: &Presentation) -> StreamOptions {
+    let mut o = options(media, p, e.prefs.low_power);
+    if media.hdr {
+        o.hdr_as = e.prefs.hdr.clone();
+    }
+    o
+}
+
+/// Moves a media's second sound and picture from `body.media`, where a session has them, to where the host's
+/// `transcode` takes them: beside it.
+pub fn put_seconds(body: &mut serde_json::Value) {
+    let Some(m) = body.get_mut("media").and_then(|m| m.as_object_mut()) else {
+        return;
+    };
+    let found = ["secondAudio", "secondVideo"].map(|k| (k, m.remove(k)));
+    for (k, v) in found {
+        if let Some(v) = v {
+            body[k] = v;
+        }
+    }
+}
+
+/// The code of a host that can't do a part of what it is asked.
+const NOT_OFFERED: &str = "WM4061";
+
+/// Asks the host for a stream of `media`. A host that can't show a second picture, mix in a second sound or map
+/// the picture's range is asked again without it, and the stream says what it is without.
+pub async fn transcode(
+    cx: &Cx,
+    media: &Media,
+    opts: &StreamOptions,
+    ask: impl Fn(&Media, &StreamOptions) -> Result<witty::host::TranscodeRequest, Problem> + Send + Sync,
+) -> Result<Stream, Problem> {
+    let (mut media, mut opts) = (media.clone(), opts.clone());
+    let mut without = Vec::new();
+    loop {
+        let request = ask(&media, &opts)?;
+        match cx.host().transcode(&request).await {
+            Ok(a) => {
+                return Ok(Stream {
+                    url: a.url,
+                    token: media.token,
+                    session: a.session,
+                    without,
+                });
+            }
+            Err(p) => match less(&p, &mut media, &mut opts) {
+                Some(left_out) => without.push(left_out),
+                None => return Err(p),
+            },
+        }
+    }
+}
+
+/// Takes out one thing the host may have refused to do, and says which: none when it refused for another reason,
+/// or when nothing is left to take out.
+pub(crate) fn less(
+    p: &Problem,
+    media: &mut Media,
+    opts: &mut StreamOptions,
+) -> Option<&'static str> {
+    if p.code != NOT_OFFERED {
+        return None;
+    }
+    if media.second_video.take().is_some() {
+        return Some("secondaryVideo");
+    }
+    if media.second_audio.take().is_some() {
+        return Some("secondaryAudio");
+    }
+    (!std::mem::take(&mut opts.hdr_as).is_empty()).then_some("hdr")
+}
+
+/// What a stream is without, for the viewer.
+pub(crate) fn missing(without: &[&str]) -> String {
+    let picture = without.contains(&"secondaryVideo");
+    let sound = without.contains(&"secondaryAudio");
+    let first = match (picture, sound) {
+        (true, true) => "This server can't show the second picture or mix in the second sound.",
+        (true, false) => "This server can't show the second picture.",
+        (false, true) => "This server can't mix in the second sound.",
+        (false, false) => "",
+    };
+    let range = if without.contains(&"hdr") {
+        "This server can't change the picture's dynamic range."
+    } else {
+        ""
+    };
+    [first, range]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The stream for a presentation: none without a clip, the same as before when the token is.
@@ -114,7 +217,7 @@ pub(crate) async fn for_presentation(
     let st = match prepared(e, &media.token) {
         Some(st) => st,
         None => {
-            s.stream(cx, &e.item, media, options(media, p, e.prefs.low_power))
+            s.stream(cx, &e.item, media, options_of(e, media, p))
                 .await?
         }
     };
@@ -142,7 +245,7 @@ pub(crate) async fn music_for(
         return Ok(Some(st.clone()));
     }
     let st = s
-        .stream(cx, &e.item, media, options(media, p, e.prefs.low_power))
+        .stream(cx, &e.item, media, options_of(e, media, p))
         .await?;
     if let Ok(mut kept) = e.music.lock() {
         *kept = Some((media.token.clone(), st.clone()));
@@ -201,6 +304,16 @@ pub(crate) fn prepare_next(s: &Arc<dyn Streamer>, cx: &Cx, e: &Arc<Entry>, p: &P
     if let Some((_, old)) = preparing.take() {
         old.abort();
     }
+    // The viewer went elsewhere: the clip prepared for the last screen isn't wanted. A stream made early counts
+    // among the host's, so it is ended now, not when the host finds it idle.
+    let stale = e.next.lock().ok().and_then(|mut n| n.take());
+    if let Some(session) = stale.and_then(|s| s.stream.session) {
+        let cx = cx.clone();
+        tokio::spawn(async move {
+            // One that ended by itself is as good.
+            let _ = cx.host_as_module().end_transcode(&session).await;
+        });
+    }
     let Some(wait) = wait_to_prepare(p) else {
         return;
     };
@@ -219,7 +332,7 @@ pub(crate) fn prepare_next(s: &Arc<dyn Streamer>, cx: &Cx, e: &Arc<Entry>, p: &P
         if media.kind != "clip" || media.token.is_empty() || is_prepared(&e, &media.token) {
             return;
         }
-        let opts = options(&media, &Presentation::default(), e.prefs.low_power);
+        let opts = options_of(&e, &media, &Presentation::default());
         if let Ok(stream) = s.stream(&cx, &e.item, &media, opts).await {
             keep_prepared(&e, media.token, stream);
         }
