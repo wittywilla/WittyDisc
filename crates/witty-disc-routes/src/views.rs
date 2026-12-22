@@ -13,6 +13,9 @@
 use std::io;
 use std::path::Path;
 
+/// Where a module's `extends.diagnose.options` points, under the views' `root`.
+pub const DIAGNOSE_OPTIONS: &str = "disc-settings/diagnose-options.json";
+
 /// The names of the two views, which are also their folder names under `root`.
 pub const VIEWS: [&str; 2] = ["disc-settings", "disc-names"];
 
@@ -22,7 +25,13 @@ const SHARED: [(&str, &str); 3] = [
     ("dialog.js", include_str!("../../../views/shared/dialog.js")),
     ("style.css", include_str!("../../../views/shared/style.css")),
 ];
-const SETTINGS: [(&str, &str); 2] = [
+const SETTINGS: [(&str, &str); 3] = [
+    // The choices of a disc module's `extends.diagnose` (witty-disc-check's `module`). They are here because
+    // `witty pack` takes a view's whole folder, and doesn't take the file `extends.diagnose.options` names.
+    (
+        "diagnose-options.json",
+        include_str!("../../../views/disc-settings/diagnose-options.json"),
+    ),
     (
         "index.html",
         include_str!("../../../views/disc-settings/index.html"),
@@ -43,9 +52,9 @@ const NAMES: [(&str, &str); 2] = [
 /// Every file of both views as `(path under root, contents)`, such as `("disc-names/app.js", "...")`.
 pub fn files() -> Vec<(String, &'static str)> {
     let mut out = Vec::new();
-    for (view, own) in [("disc-settings", SETTINGS), ("disc-names", NAMES)] {
-        for (name, text) in own.into_iter().chain(SHARED) {
-            out.push((format!("{view}/{name}"), text));
+    for (view, own) in [("disc-settings", &SETTINGS[..]), ("disc-names", &NAMES[..])] {
+        for (name, text) in own.iter().chain(&SHARED) {
+            out.push((format!("{view}/{name}"), *text));
         }
     }
     out
@@ -76,12 +85,18 @@ mod tests {
     #[test]
     fn the_embedded_files_exist_and_are_not_empty() {
         let files = files();
-        assert_eq!(files.len(), 10);
+        assert_eq!(files.len(), 11);
         for (path, text) in &files {
             assert!(!text.trim().is_empty(), "{path} is empty");
         }
         for v in VIEWS {
             assert!(files.iter().any(|(p, _)| *p == format!("{v}/index.html")));
+        }
+        let (_, options) = files.iter().find(|(p, _)| p == DIAGNOSE_OPTIONS).unwrap();
+        let o: serde_json::Value = serde_json::from_str(options).unwrap();
+        assert_eq!(o["type"], "object");
+        for name in ["damage", "crawl"] {
+            assert_eq!(o["properties"][name]["type"], "boolean", "{name}");
         }
     }
 

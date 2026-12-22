@@ -202,7 +202,9 @@ A module answers `extends.diagnose` with it (feature `module`; feature `cd` as w
 })
 ```
 
-The manifest needs `extends.diagnose`, the capability `diagnose` and the event `task.cancelled`. The task hears
+`extends.diagnose.options` points at `views/disc-settings/diagnose-options.json`, which `views::write_to` writes with
+the dialogs: `damage` (on) and `crawl` (off). The pinned SDK's `witty pack` leaves out a file only that key names, so
+it lives in a view's folder. The manifest needs `extends.diagnose`, the capability `diagnose` and the event `task.cancelled`. The task hears
 of progress at most once a second and at least every 20 seconds, and a cancelled one stops at its next read.
 
 ## Windows handoff
