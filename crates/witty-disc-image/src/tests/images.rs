@@ -117,6 +117,11 @@ fn check_mode(sheet_name: &str, sheet: &str, label: &str, form: Form, sub: bool)
         user(&d, 7, 3) == data[7 * U..10 * U],
         "{label}: sectors from the middle differ"
     );
+    // Only plain 2048-byte sectors lie in the file as one run a transcoder can read.
+    let place = Arc::new(open_any(&p)).user_data(1).unwrap().place();
+    let bin = dir.path().join("d.bin");
+    let whole = (label == "MODE1/2048").then_some((bin, 0));
+    assert_eq!(place, whole, "{label}: where the user data lies");
     let e = Disc::open_audio(Arc::new(StdFs), &p).unwrap_err();
     assert!(
         e.kind() == ErrorKind::NoAudio,
@@ -360,6 +365,8 @@ fn nrg_and_chd_data_tracks_read_back() {
     let d = open_any(&write(dir.path(), "n.nrg", &nrg.bytes()));
     assert_eq!(d.tracks[0].mode, "MODE1/2048");
     assert!(user(&d, 0, 12) == data, "Nero 2048");
+    let place = Arc::new(d).user_data(1).unwrap().place();
+    assert_eq!(place, Some((dir.path().join("n.nrg"), 0)));
 
     // A CHD stores every sector as a 2448-byte frame; a raw Mode 1 track keeps its header.
     let frames: Vec<u8> = sectors(&data, Form::Mode1, true);

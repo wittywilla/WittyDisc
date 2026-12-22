@@ -17,6 +17,8 @@ pub struct ImageFs {
     files: Vec<Entry>,
     index: Index,
     source: String,
+    /// Where the image begins in `source`; `None` when it can't be read there as one run of bytes.
+    begins: Option<i64>,
 }
 
 impl ImageFs {
@@ -50,7 +52,16 @@ impl ImageFs {
             index: Index::new(&files),
             files,
             source,
+            begins: Some(0),
         }
+    }
+
+    /// Says where the image lies, for one read out of another file (a track of a disc image): it begins at
+    /// `begins` in `source`. With `None` it is in no file as one run of bytes, and [`DiscFs::place`] says so.
+    pub fn inside(mut self, source: &str, begins: Option<i64>) -> Self {
+        self.source = source.to_string();
+        self.begins = begins;
+        self
     }
 
     /// The image itself, for an engine that reads sectors (a drive's read checks, for example).
@@ -109,9 +120,19 @@ impl DiscFs for ImageFs {
             .find(path)
             .filter(|f| !f.is_dir)
             .ok_or_else(|| not_found(path))?;
+        let begins = self.begins.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::Unsupported,
+                "this disc image is compressed or keeps its sectors whole, so its video can't be streamed; save it as an ISO image",
+            )
+        })?;
+        let mut extents = f.extents.clone();
+        for e in extents.iter_mut().filter(|e| !e.zero) {
+            e.offset += begins;
+        }
         Ok(Place {
             source: self.source.clone(),
-            extents: f.extents.clone(),
+            extents,
         })
     }
 

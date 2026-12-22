@@ -6,7 +6,7 @@
 //! system can be read from inside any image this crate opens.
 
 use crate::{Disc, Error, Result, Track, USER_DATA_BYTES, fs::ReadAt};
-use std::{io, sync::Arc};
+use std::{io, path::PathBuf, sync::Arc};
 
 /// Where the user data starts in a stored sector of a track mode, by the mode's label
 /// (`MODE1/2352` and so on): a raw Mode 1 sector has a 16-byte header before it, a Mode 2 one a
@@ -118,6 +118,44 @@ impl UserData {
     /// Its length in bytes.
     pub fn len(&self) -> u64 {
         self.sectors as u64 * USER_DATA_BYTES as u64
+    }
+
+    /// Where it lies whole in one file: the file, and the offset of its first byte. `None` when a sector carries
+    /// more than its 2048 bytes, when the image is compressed or leaves sectors out, or when it is in pieces: then
+    /// only this reader can read it.
+    pub fn place(&self) -> Option<(PathBuf, u64)> {
+        let track = |lba| {
+            self.disc
+                .tracks
+                .iter()
+                .find(|t| !t.audio && t.start <= lba && lba < t.end)
+        };
+        if user_data_offset(&track(self.first)?.mode)? != 0 {
+            return None;
+        }
+        let bytes = USER_DATA_BYTES as i64;
+        let first = self.disc.extent_at(self.first)?;
+        let src = first.src.as_ref()?;
+        let start = first.offset + (self.first - first.lba) * bytes;
+        let mut lba = self.first;
+        while lba < self.first + self.sectors {
+            let e = self.disc.extent_at(lba)?;
+            let here = e.offset + (lba - e.lba) * bytes;
+            if e.stride != bytes
+                || !Arc::ptr_eq(e.src.as_ref()?, src)
+                || here != start + (lba - self.first) * bytes
+            {
+                return None;
+            }
+            lba = e.lba + e.sectors;
+        }
+        let file = self
+            .disc
+            .files
+            .iter()
+            .find(|(_, (s, _))| Arc::ptr_eq(s, src))?
+            .0;
+        Some((file.clone(), u64::try_from(start).ok()?))
     }
 
     /// Whether it holds nothing.
