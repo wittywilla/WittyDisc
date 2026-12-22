@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - name: Rust toolchain
         shell: bash
-        run: rustup toolchain install 1.96 --profile minimal --component rustfmt,clippy --no-self-update && rustup default 1.96
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy --no-self-update && rustup default 1.100.1
       # The reference libraries witty-disc-image's cross-checks build against (src/tests/reference.rs),
       # and the libcdio and libcdio-paranoia witty-cd-drive links (a release links pinned builds
       # statically; on Windows it uses the system's own calls).

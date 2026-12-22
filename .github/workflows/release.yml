@@ -28,7 +28,7 @@ jobs:
       - name: Test
         shell: bash
         run: |
-          rustup toolchain install 1.96 --profile minimal --component rustfmt,clippy --no-self-update && rustup default 1.96
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy --no-self-update && rustup default 1.100.1
           cargo fmt --check
           cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace
