@@ -302,6 +302,7 @@ dependencies = [
  "miniz_oxide",
  "serde",
  "sha1",
+ "witty-isofs",
 ]
 
 [[package]]

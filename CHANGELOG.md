@@ -7,6 +7,10 @@ What changed in WittyDisc, newest first. What changed before it had a repository
 
 ### Developer notes
 
+- **The next menu clip is prepared early.** `Session::upcoming` says which clip follows a menu's intro when nobody does anything, and `witty-disc-routes` starts its stream before the showing one ends, so menus go on without a gap. A session that doesn't answer it works as before.
+- **One read-ahead for a disc.** `witty_isofs::ReadAhead` reads up to half a megabyte ahead of a reader that reads on, and drops it on a jump. All files of a disc share one, and `CachedImage::of` shares one small cache (`DiscCache`) too: an open disc keeps at most 1.5 MiB of what it read, however many files it has.
+- **A person's limits hold on an open disc.** `Discs::limits_changed`, for a module's `user.limits.changed`, closes the discs a person may no longer see and ends their streams. `routes_of` takes the module's own `Discs`. A `Stream` carries the host's `session`.
+- **What is on a disc is said on its item.** `say_content`, `DiscSettings::content_words` and `content_facet` give an administrator's choice of a movie or a TV series as a field a library can group by.
 - **WittyDisc is a library now, not a module.** Its crates are what WittyDVD, WittyBluray and WittyMediaPlayer share: `witty-disc-fs` reads a disc wherever it is, and `witty-disc-routes` serves the disc player's routes for a disc module, with the contract in `contract/disc-playback.openapi.json`. The web disc player moved into WittyMediaServer's web app, and `module.json`, the SDUI files and `web/` are gone. A release is a tag of the crates; there is no bundle.
 - **The disc image reader and the player's session contract are Rust now** (`witty-isofs`, `witty-disc-session`), with every test of the Go library carried across. No Go is left in this repository. Lists the session used to send as `null` are now empty lists; the player reads both alike.
 

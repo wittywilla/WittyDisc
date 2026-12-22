@@ -15,8 +15,8 @@ use axum::{
 use serde_json::{Value, json};
 use witty::{Module, module::Person};
 use witty_disc_routes::{
-    Config, Limits, Picture, Started, StoredLabels, Stream, StreamOptions, Streamer,
-    disc_play_query, manifest_fragment, routes,
+    Config, Discs, Limits, Picture, Started, StoredLabels, Stream, StreamOptions, Streamer,
+    disc_play_query, manifest_fragment, routes_of, say_content,
 };
 use witty_disc_session::*;
 use witty_host::{Options, WittyHost, people};
@@ -160,7 +160,13 @@ impl Streamer for Fixed {
         } else {
             "/hls/fixed".into()
         };
-        Box::pin(async move { Ok(Stream { url, token }) })
+        Box::pin(async move {
+            Ok(Stream {
+                url,
+                token,
+                ..Default::default()
+            })
+        })
     }
     fn still<'a>(&'a self, _: &'a witty::Cx, _: &'a str, _: &'a Media, _: f64) -> Picture<'a> {
         Box::pin(async { Ok(JPG.to_vec()) })
@@ -186,8 +192,9 @@ fn config() -> Config {
         labels: StoredLabels::shared(),
         limits: Limits::default(),
         // As a module does: the item's play route follows its saved settings.
-        settings_saved: Some(Arc::new(|cx: witty::Cx, item: String, _| {
+        settings_saved: Some(Arc::new(|cx: witty::Cx, item: String, saved| {
             Box::pin(async move {
+                say_content(&cx, &item, &saved).await?;
                 let q = disc_play_query(&cx, &item).await?;
                 let route = match q.as_str() {
                     "" => format!("/play/disc/test/{item}"),
@@ -216,8 +223,21 @@ async fn child() {
     ) -> Result<String, witty::Problem> {
         disc_play_query(&cx, &item).await
     }
-    let router = routes(config()).route("/test/play-query/{item}", witty::web::get(query));
-    let _ = witty_disc_routes::playback::playback(Module::new().routes(router), &config())
+    let cfg = config();
+    let discs = Arc::new(Discs::new(cfg.limits));
+    let router =
+        routes_of(cfg, discs.clone()).route("/test/play-query/{item}", witty::web::get(query));
+    let limits = move |cx: witty::Cx, e: witty::module::Event| {
+        let discs = discs.clone();
+        async move {
+            let who = e.data["user"].as_str().unwrap_or_default();
+            discs.limits_changed(&cx, who).await
+        }
+    };
+    let module = Module::new()
+        .routes(router)
+        .event(witty::events::USER_LIMITS_CHANGED, limits);
+    let _ = witty_disc_routes::playback::playback(module, &config())
         .run()
         .await;
 }
@@ -311,7 +331,9 @@ fn start_with(more: impl FnOnce(Options) -> Options) -> (tempfile::TempDir, Witt
         "permissions": [{"capability": "library.read", "why": "The test needs it."},
                         {"capability": "media.read", "why": "The test needs it."},
                         {"capability": "library.write", "why": "The test needs it."},
-                        {"capability": "store", "why": "The test needs it."}]});
+                        {"capability": "users.read", "why": "The test needs it."},
+                        {"capability": "store", "why": "The test needs it."}],
+        "events": {"subscribe": ["user.limits.changed"]}});
     let manifest = merged(manifest, manifest_fragment("views", &["disc"]));
     let manifest = merged(manifest, witty_disc_routes::playback::manifest_fragment());
     witty_disc_routes::playback::write_contract(dir.path()).unwrap();
@@ -437,6 +459,38 @@ fn sam() -> Person {
 
 fn robin() -> Person {
     people()[2].clone()
+}
+
+/// A person's open disc is closed when their limits no longer let them see it, and nobody else's is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_disc_someone_may_no_longer_see_is_closed() {
+    // The made-up item 2 is for 12 and up, Sam's limit; here it is a disc.
+    let disc = vec![("BDMV/index.bdmv".into(), b"INDX0200".to_vec())];
+    let (_d, h) = start_with(|o| o.item_files("2", "discs", "disc", "A disc", disc));
+    let open = async |who: &Person| {
+        let a = call(&h, Some(who), "POST", "/discs/2/sessions", Some(json!({}))).await;
+        assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
+        a.json()["sessionId"].as_str().unwrap().to_owned()
+    };
+    let (sams, robins) = (open(&sam()).await, open(&robin()).await);
+    let status =
+        async |who: &Person, sid: &str| get(&h, who, &format!("/sessions/{sid}")).await.status;
+    // Still allowed: it goes on.
+    h.change_limits("2", |p| p.max_age = Some(13)).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert_eq!(status(&sam(), &sams).await, 200);
+    h.change_limits("2", |p| p.max_age = Some(7)).unwrap();
+    let mut now = 200;
+    for _ in 0..250 {
+        now = status(&sam(), &sams).await;
+        if now != 200 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(now, 404, "the session has ended");
+    assert_eq!(status(&robin(), &robins).await, 200);
+    h.stop().await;
 }
 
 const HOUR: &str = "private, max-age=3600";
@@ -837,6 +891,31 @@ async fn saving_a_discs_settings_sets_its_play_route_again() {
         200
     );
     assert_eq!(route().await.as_deref(), Some("/play/disc/test/7"));
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn what_is_on_a_disc_is_said_on_its_item() {
+    let (_d, h) = start();
+    let said = || async {
+        h.client(None)
+            .get_item("7", &witty::host::GetItemParams::default())
+            .await
+            .unwrap()
+            .fields
+            .get("test.content")
+            .cloned()
+    };
+    for (content, want) in [
+        ("tv", json!("TV series")),
+        ("movie", json!("Movie")),
+        ("", Value::Null),
+    ] {
+        let b = json!({"content": content, "playMode": "", "insertFx": ""});
+        let r = put(&h, &admin(), "/dialogs/disc-settings/7", b).await;
+        assert_eq!(r.status, 200);
+        assert_eq!(said().await.unwrap_or_default(), want, "{content:?}");
+    }
     h.stop().await;
 }
 

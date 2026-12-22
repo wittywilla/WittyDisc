@@ -10,7 +10,7 @@ use std::time::Duration;
 // tokio's clock: the same as the system's, and a test can stop it and move it on.
 use tokio::time::Instant;
 
-use witty::Problem;
+use witty::{Cx, Problem};
 use witty_disc_fs::DiscFs;
 use witty_disc_session::{BdjPoll, Info, Opener, Prefs, Presentation, Session, Start};
 
@@ -57,9 +57,27 @@ pub struct Entry {
     pub(crate) stream: Mutex<Option<(String, crate::Stream)>>,
     /// The music's stream, by its media's token.
     pub(crate) music: Mutex<Option<(String, crate::Stream)>>,
+    /// The stream of the menu clip that comes next, made before it is wanted.
+    pub(crate) next: Mutex<Option<crate::stream::Prepared>>,
+    /// The work that makes it, and the presentation it is made for.
+    pub(crate) preparing: Mutex<Option<(i64, tokio::task::AbortHandle)>>,
+}
+
+impl Drop for Entry {
+    fn drop(&mut self) {
+        self.stop_preparing();
+    }
 }
 
 impl Entry {
+    fn stop_preparing(&self) {
+        if let Ok(mut p) = self.preparing.lock()
+            && let Some((_, task)) = p.take()
+        {
+            task.abort();
+        }
+    }
+
     fn touch(&self) {
         if let Ok(mut u) = self.used.lock() {
             *u = Instant::now();
@@ -84,6 +102,8 @@ impl Entry {
             used: Mutex::new(used),
             stream: Mutex::new(None),
             music: Mutex::new(None),
+            next: Mutex::new(None),
+            preparing: Mutex::new(None),
         })
     }
 }
@@ -221,6 +241,8 @@ impl Discs {
             used: Mutex::new(Instant::now()),
             stream: Mutex::new(None),
             music: Mutex::new(None),
+            next: Mutex::new(None),
+            preparing: Mutex::new(None),
         });
         if let Ok(mut all) = self.all.lock() {
             all.insert(id.clone(), e);
@@ -233,6 +255,7 @@ impl Discs {
     pub async fn close(&self, id: &str) {
         let e = self.all.lock().ok().and_then(|mut a| a.remove(id));
         if let Some(e) = e {
+            e.stop_preparing();
             let _ = tokio::task::spawn_blocking(move || {
                 if let Ok(mut s) = e.session.lock()
                     && let Some(mut s) = s.take()
@@ -242,6 +265,42 @@ impl Discs {
             })
             .await;
         }
+    }
+
+    /// The host said that what a person may see changed (`user.limits.changed`, which takes the capability
+    /// `users.read`): their open discs that they may no longer see are closed, and the streams of those ended. The
+    /// host is asked about each item. When it can't say, that is the error, and it tells of the event again.
+    pub async fn limits_changed(&self, cx: &Cx, person: &str) -> Result<(), Problem> {
+        let theirs: Vec<_> = self
+            .list()
+            .into_iter()
+            .filter(|e| e.owner.as_deref() == Some(person))
+            .collect();
+        if theirs.is_empty() {
+            return Ok(());
+        }
+        let host = cx.host_as_module();
+        let ask = witty::host::AllowedRequest {
+            person: person.into(),
+            items: theirs.iter().map(|e| e.item.clone()).collect(),
+        };
+        let allowed = match host.items_allowed(&ask).await {
+            Ok(a) => a.allowed,
+            // The person is gone: so is what they were watching.
+            Err(p) if p.status == 404 => vec![],
+            Err(p) => return Err(p),
+        };
+        for (n, e) in theirs.iter().enumerate() {
+            if allowed.get(n) == Some(&true) {
+                continue;
+            }
+            self.close(&e.id).await;
+            for s in crate::stream::sessions(e) {
+                // One that ended by itself is as good.
+                let _ = host.end_transcode(&s).await;
+            }
+        }
+        Ok(())
     }
 
     /// Starts the sweep if it isn't running.

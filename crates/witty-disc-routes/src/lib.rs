@@ -31,8 +31,9 @@ use witty_disc_fs::{DiscFs, Listed};
 use witty_disc_session::{Action, Info, Opener, Prefs, Presentation, Start, SubEvent};
 
 pub use dialogs::{
-    DiscNames, DiscSettings, StoredLabels, disc_names, disc_play_query, disc_settings,
-    manifest_fragment, names_key, play_query, settings_key,
+    CONTENT_FIELD, DiscNames, DiscSettings, StoredLabels, content_facet, disc_names,
+    disc_play_query, disc_settings, manifest_fragment, names_key, play_query, say_content,
+    settings_key,
 };
 pub use files::{HostFiles, host_disc};
 pub use manager::{Discs, Limits};
@@ -191,6 +192,12 @@ pub struct Answer {
 /// The routes, to give `witty::Module::routes` (merged with the module's own).
 pub fn routes(cfg: Config) -> Router {
     let discs = Arc::new(Discs::new(cfg.limits));
+    routes_of(cfg, discs)
+}
+
+/// The same over open discs the module holds too, to close those a person may no longer see
+/// ([`Discs::limits_changed`]). The limits are the ones `discs` was made with.
+pub fn routes_of(cfg: Config, discs: Arc<Discs>) -> Router {
     let st = Arc::new(State {
         cfg,
         discs,
@@ -503,7 +510,9 @@ impl State {
         let Some(e) = self.discs.get(sid) else {
             return Ok(None);
         };
-        stream::for_presentation(self.cfg.streamer.as_ref(), cx, &e, p).await
+        let st = stream::for_presentation(self.cfg.streamer.as_ref(), cx, &e, p).await?;
+        stream::prepare_next(&self.cfg.streamer, cx, &e, p);
+        Ok(st)
     }
 
     async fn answer(&self, cx: &Cx, sid: String, p: Presentation) -> Result<Json<Answer>, Problem> {

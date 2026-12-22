@@ -16,6 +16,7 @@ use std::{
     path::{Component, Path, PathBuf},
     sync::{Arc, Mutex},
 };
+pub use witty_isofs::{AHEAD_AFTER, AHEAD_MOST, ReadAhead};
 
 /// The most bytes one answer of the host holds.
 pub const RANGE_PART: u64 = 1 << 20;
@@ -24,19 +25,9 @@ pub const RANGE_PART: u64 = 1 << 20;
 /// sheet or a container's header cost few round trips.
 pub const RANGE_BLOCK: u64 = 64 << 10;
 
-/// How many blocks each open file keeps.
+/// How many blocks each open file keeps: a quarter of a megabyte. What is read ahead is one [`ReadAhead`] for
+/// all the files.
 pub const RANGE_BLOCKS: usize = 4;
-
-/// How much must be read on from one place to the next before a file is read ahead. The few reads of
-/// a sheet or a header never get there.
-pub const AHEAD_AFTER: u64 = 2 * RANGE_BLOCK;
-
-/// The most an open file holds of what it read ahead: one answer of the host. With its blocks, an open
-/// file never holds more than 1.25 MiB.
-pub const AHEAD_MOST: u64 = RANGE_PART;
-
-/// A reader that skips this little is still reading on: the header, checksum or subcode of a sector.
-const AHEAD_GAP: u64 = 4096;
 
 /// The most file sizes kept.
 const SIZES: usize = 256;
@@ -69,6 +60,7 @@ pub trait RangeSource: Send + Sync {
 pub struct RangeFs {
     src: Arc<dyn RangeSource>,
     sizes: Mutex<HashMap<String, u64>>,
+    ahead: Arc<ReadAhead>,
 }
 
 impl RangeFs {
@@ -77,6 +69,7 @@ impl RangeFs {
         Self {
             src,
             sizes: Mutex::new(HashMap::new()),
+            ahead: Arc::default(),
         }
     }
 
@@ -160,7 +153,8 @@ impl Fs for RangeFs {
             path: rel,
             size,
             blocks: Mutex::new(Vec::with_capacity(RANGE_BLOCKS)),
-            ahead: Mutex::new(Ahead::default()),
+            id: self.ahead.file(),
+            ahead: self.ahead.clone(),
         }))
     }
 
@@ -178,51 +172,18 @@ impl Fs for RangeFs {
     }
 }
 
-/// Who reads a file from one place on, and what was read ahead for them.
-#[derive(Default)]
-struct Ahead {
-    /// Where the last read ended.
-    next: u64,
-    /// How many bytes were read on without a jump.
-    run: u64,
-    /// Where `bytes` start in the file.
-    start: u64,
-    /// What was read ahead, empty for nothing.
-    bytes: Arc<Vec<u8>>,
-}
-
-impl Ahead {
-    /// Takes note of a read. A jump, back or far ahead, drops what was read ahead and starts over.
-    fn note(&mut self, off: u64, len: u64) {
-        let held = off >= self.start && off < self.start + self.bytes.len() as u64;
-        let on = off >= self.next && off - self.next <= AHEAD_GAP;
-        if !held && !on {
-            self.run = 0;
-            self.bytes = Arc::default();
-        }
-        if off + len > self.next || !held {
-            self.run = self.run.saturating_add(len);
-            self.next = off + len;
-        }
-    }
-
-    /// The bytes held from `off` on, if any.
-    fn held(&self, off: u64) -> Option<(Arc<Vec<u8>>, usize)> {
-        let inside = usize::try_from(off.checked_sub(self.start)?).ok()?;
-        (inside < self.bytes.len()).then(|| (self.bytes.clone(), inside))
-    }
-}
-
 /// One open file: large reads go straight through in parts, small ones through a few blocks. Once it is
 /// read from one place on (a track playing, a disc being checked), each answer brings more than was asked
-/// for, up to [`AHEAD_MOST`], so a stream costs a round trip a megabyte and not one a read.
+/// for, up to [`AHEAD_MOST`], so a stream costs a few round trips a megabyte and not one a read.
 struct RangeFile {
     src: Arc<dyn RangeSource>,
     path: String,
     size: u64,
     /// The latest blocks, newest last: (block start, bytes).
     blocks: Mutex<Vec<(u64, Arc<Vec<u8>>)>>,
-    ahead: Mutex<Ahead>,
+    /// Its number in `ahead`, which all the files share.
+    id: u64,
+    ahead: Arc<ReadAhead>,
 }
 
 impl RangeFile {
@@ -244,39 +205,6 @@ impl RangeFile {
         }
         b.push((start, bytes.clone()));
         Ok(bytes)
-    }
-
-    /// Reads ahead from `off`, where at least `want` bytes are wanted: twice what was read on so far, at
-    /// most [`AHEAD_MOST`]. `None` when nobody reads on, or when the source fails: the plain read then
-    /// says what is wrong, and a fault further on is nobody's yet.
-    fn read_ahead(&self, off: u64, want: u64) -> Option<(Arc<Vec<u8>>, usize)> {
-        let run = {
-            let a = self.ahead.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(held) = a.held(off) {
-                return Some(held);
-            }
-            a.run
-        };
-        if run < AHEAD_AFTER || want >= AHEAD_MOST {
-            return None;
-        }
-        let len = run
-            .saturating_mul(2)
-            .clamp(want, AHEAD_MOST)
-            .min(self.size - off);
-        let got = self.src.read_range(&self.path, off, len);
-        let mut a = self.ahead.lock().unwrap_or_else(|e| e.into_inner());
-        let bytes = match got {
-            Ok(part) if !part.bytes.is_empty() => Arc::new(part.bytes),
-            _ => {
-                // Not tried again at every small read on the way to the fault.
-                a.run = 0;
-                return None;
-            }
-        };
-        a.start = off;
-        a.bytes = bytes.clone();
-        Some((bytes, 0))
     }
 
     /// Straight from the source, in parts of at most [`RANGE_PART`].
@@ -306,20 +234,10 @@ impl ReadAt for RangeFile {
         }
         let want = (buf.len() as u64).min(self.size - off) as usize;
         let buf = &mut buf[..want];
-        self.ahead
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .note(off, want as u64);
-        let mut done = 0;
-        while done < want {
-            let Some((have, inside)) = self.read_ahead(off + done as u64, (want - done) as u64)
-            else {
-                break;
-            };
-            let n = (have.len() - inside).min(want - done);
-            buf[done..done + n].copy_from_slice(&have[inside..inside + n]);
-            done += n;
-        }
+        let mut done = self.ahead.read(self.id, buf, off, self.size, |at, len| {
+            let part = self.src.read_range(&self.path, at, len as u64)?;
+            Ok(part.bytes)
+        });
         if done == want {
             return Ok(done);
         }

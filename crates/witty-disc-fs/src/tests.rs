@@ -177,6 +177,27 @@ fn cache_reads_across_blocks_and_past_the_end() {
 }
 
 #[test]
+fn the_files_of_a_disc_share_one_cache_and_read_ahead() {
+    let reads = Arc::new(AtomicUsize::new(0));
+    let data: Vec<u8> = (0..4u32 << 20).map(|i| (i % 251) as u8).collect();
+    let cache = Arc::new(DiscCache::new(4096, 2));
+    let a = CachedImage::of(&cache, Counting(data.clone(), reads.clone()));
+    let b = CachedImage::of(&cache, Counting(vec![9; 100], reads.clone()));
+    let mut buf = vec![0u8; 2048];
+    for i in 0..1500usize {
+        assert_eq!(a.read_at(&mut buf, i as i64 * 2048).unwrap(), 2048);
+        assert_eq!(buf, data[i * 2048..(i + 1) * 2048], "read {i}");
+    }
+    // 32 blocks before it reads ahead, then half a megabyte at a time.
+    let n = reads.load(Ordering::SeqCst);
+    assert!(n <= 32 + 8, "reads: {n}");
+    // Another file at the same place is another file, and past its end there is nothing.
+    assert_eq!(b.read_at(&mut buf, 0).unwrap(), 100);
+    assert_eq!(buf[..100], [9; 100]);
+    assert_eq!(b.read_at(&mut buf, 5000).unwrap(), 0);
+}
+
+#[test]
 fn image_names() {
     assert!(is_image_name("a.ISO"));
     assert!(is_image_name("b.img"));

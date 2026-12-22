@@ -593,6 +593,12 @@ pub trait Session: Send {
     fn current(&self) -> Presentation;
     /// Takes an input (Go's `Do`).
     fn do_action(&mut self, a: Action) -> Presentation;
+    /// The clip that plays after the one showing when nobody does anything, when the disc says so already: a menu
+    /// that follows its intro. Asking changes nothing. A caller that makes streams prepares it early, so the menus go
+    /// on without a gap. `None` when what comes next isn't a menu's clip, or can't be known.
+    fn upcoming(&mut self) -> Option<Media> {
+        None
+    }
     /// Finds where to start decoding for a time.
     fn locate(&mut self, sec: f64) -> Result<Location, BoxError>;
     /// A PNG of the menu with key `art`: `overlay`, `highlight` (button `n`, frame `f`) or `effect` (picture `n`).

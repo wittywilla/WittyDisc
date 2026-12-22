@@ -11,7 +11,7 @@ use witty_disc_fs::{DiscFs, ListFs};
 use witty_disc_session::*;
 
 use crate::manager::{Discs, Entry, Limits, run, who_makes_way};
-use crate::stream::{Stream, options, reuse};
+use crate::stream::{Stream, keep_prepared, options, prepared, reuse, wait_to_prepare};
 
 fn minutes(n: u64) -> Duration {
     Duration::from_secs(60 * n)
@@ -304,11 +304,52 @@ fn a_stream_is_kept_while_its_token_is_the_same() {
     let st = Stream {
         url: "/api/hls/x/master.m3u8".into(),
         token: "t1".into(),
+        ..Default::default()
     };
     *e.stream.lock().unwrap() = Some(("t1".into(), st.clone()));
     assert_eq!(reuse(&e, "t1"), Some(st));
     assert!(reuse(&e, "t2").is_none());
     assert!(reuse(&e, "").is_none(), "no token, no reuse");
+}
+
+#[test]
+fn the_next_menu_clip_is_prepared_while_the_showing_one_ends() {
+    let p = |kind: &str, duration: f64, still_sec: f64, looping: bool| Presentation {
+        kind: kind.into(),
+        media: Some(Media {
+            kind: "clip".into(),
+            duration,
+            still_sec,
+            r#loop: looping,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    assert_eq!(wait_to_prepare(&p("menu", 8.0, 0.0, false)), Some(0.0));
+    assert_eq!(wait_to_prepare(&p("menu", 60.0, 5.0, false)), Some(35.0));
+    assert_eq!(wait_to_prepare(&p("menu", 3600.0, 0.0, false)), None);
+    assert_eq!(wait_to_prepare(&p("menu", 8.0, 0.0, true)), None, "a loop");
+    assert_eq!(wait_to_prepare(&p("menu", 8.0, -1.0, false)), None, "held");
+    assert_eq!(wait_to_prepare(&p("title", 8.0, 0.0, false)), None);
+    assert_eq!(wait_to_prepare(&Presentation::default()), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_prepared_stream_is_used_once_and_only_while_the_host_has_it() {
+    let e = Entry::for_test("s", Some("1"), Instant::now());
+    let st = Stream {
+        url: "/api/hls/x/index.m3u8".into(),
+        token: "m-2".into(),
+        ..Default::default()
+    };
+    keep_prepared(&e, "m-2".into(), st.clone());
+    assert!(prepared(&e, "m-3").is_none(), "another clip");
+    assert!(prepared(&e, "").is_none());
+    assert_eq!(prepared(&e, "m-2"), Some(st.clone()));
+    assert!(prepared(&e, "m-2").is_none(), "used once");
+    keep_prepared(&e, "m-2".into(), st);
+    tokio::time::sleep(Duration::from_secs(61)).await;
+    assert!(prepared(&e, "m-2").is_none(), "the host ended it");
 }
 
 #[test]
@@ -480,12 +521,14 @@ fn an_answer_names_its_chapters_as_the_contract_does() {
         stream: Some(Stream {
             url: "/u".into(),
             token: "t".into(),
+            ..Default::default()
         }),
         info: Some(Info::default()),
         chapter_names: vec!["Opening".into()],
         music: Some(Stream {
             url: "/m".into(),
             token: "m".into(),
+            ..Default::default()
         }),
     };
     keys_in(&doc, "Answer", &serde_json::to_value(&a).unwrap());

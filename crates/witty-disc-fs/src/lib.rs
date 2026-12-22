@@ -23,11 +23,11 @@ use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;
 
-pub use cache::CachedImage;
+pub use cache::{CachedImage, DiscCache};
 pub use folder::FolderFs;
 pub use image::ImageFs;
 pub use list::{ListFs, Listed, from_listed};
-pub use witty_isofs::{Extent, Image};
+pub use witty_isofs::{Extent, Image, ReadAhead};
 
 /// A file of a disc.
 #[derive(Debug, Clone, PartialEq, Eq)]

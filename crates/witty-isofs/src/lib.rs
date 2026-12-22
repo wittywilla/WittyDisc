@@ -10,6 +10,7 @@
 //! the raw VOB ranges to a decoder or read them directly. The image is read
 //! with positioned reads and is never loaded whole.
 
+mod ahead;
 mod image;
 mod iso9660;
 mod udf;
@@ -28,6 +29,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub use ahead::{AHEAD_AFTER, AHEAD_MOST, ReadAhead};
 pub use image::Image;
 
 /// Bytes in one sector of a disc image.
