@@ -57,6 +57,8 @@ pub struct Entry {
     pub item: String,
     /// Preferences it was opened with.
     pub prefs: Prefs,
+    /// The person's kept sound, subtitles and angle.
+    pub(crate) memory: Mutex<crate::memory::Watch>,
     pub(crate) session: Mutex<Option<Box<dyn Session>>>,
     used: Mutex<Instant>,
     /// The stream made for the last presentation's media: its token and its stream.
@@ -105,6 +107,7 @@ impl Entry {
             owner: owner.map(Into::into),
             item: "1".into(),
             prefs: Prefs::default(),
+            memory: Mutex::default(),
             session: Mutex::new(None),
             used: Mutex::new(used),
             stream: Mutex::new(None),
@@ -248,6 +251,7 @@ impl Discs {
             owner,
             item: item.to_string(),
             prefs,
+            memory: Mutex::default(),
             session: Mutex::new(Some(session)),
             used: Mutex::new(Instant::now()),
             stream: Mutex::new(None),

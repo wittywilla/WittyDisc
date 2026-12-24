@@ -565,6 +565,7 @@ fn only_the_last_few_titles_chapters_are_kept() {
 fn an_answer_names_its_chapters_as_the_contract_does() {
     let doc: serde_json::Value = serde_json::from_str(CONTRACT).unwrap();
     let a = crate::Answer {
+        remembers: true,
         session_id: "s".into(),
         presentation: Presentation::default(),
         stream: Some(Stream {

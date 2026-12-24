@@ -17,6 +17,7 @@ mod manager;
 pub mod playback;
 mod stream;
 mod thumbs;
+mod memory;
 pub mod views;
 
 #[cfg(test)]
@@ -37,6 +38,7 @@ pub use dialogs::{
 };
 pub use files::{HostFiles, host_disc, is_ours};
 pub use manager::{Discs, Limits};
+pub use memory::memory_prefix;
 pub use stream::{Picture, Started, Stream, StreamOptions, Streamer, put_seconds, transcode};
 pub use thumbs::Labels;
 
@@ -192,6 +194,8 @@ pub struct Answer {
     /// Where the apps play the presentation's music, when it has any: a second stream beside `stream`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub music: Option<Stream>,
+    /// These routes keep each person's sound, subtitles and angle for the disc: a player needn't.
+    pub remembers: bool,
 }
 
 /// The routes, to give `witty::Module::routes` (merged with the module's own).
@@ -477,11 +481,23 @@ impl State {
                 *set = asked;
             }
         };
+        // Past what was asked for, the disc opens the way this person had it last.
+        let kept = memory::load(&cx, &item, person(&cx).as_deref()).await;
+        let (asked_audio, asked_subtitle) = (
+            !b.audio_language.is_empty(),
+            !b.subtitle_language.is_empty(),
+        );
+        if let Some(a) = kept.audio.as_ref().filter(|a| !a.language.is_empty()) {
+            prefs.audio_language.clone_from(&a.language);
+        }
+        if let Some(s) = kept.subtitle.as_ref().filter(|s| !s.language.is_empty()) {
+            prefs.subtitle_language.clone_from(&s.language);
+        }
         pick(b.menu_language, &mut prefs.menu_language);
         pick(b.audio_language, &mut prefs.audio_language);
         pick(b.subtitle_language, &mut prefs.subtitle_language);
         prefs.wide = b.wide.unwrap_or(true);
-        prefs.angle = b.angle;
+        prefs.angle = if b.angle > 0 { b.angle } else { kept.angle };
         prefs.ignore_locks = b.ignore_locks;
         if matches!(b.hdr.as_str(), "keep" | "normal") {
             prefs.hdr = b.hdr;
@@ -490,7 +506,7 @@ impl State {
         let fs = self.cfg.disc(&cx, &item).await?;
         let chosen = self.cfg.chosen_main(&cx, &item).await?;
         let start = b.start.unwrap_or(Start::Disc);
-        let (id, mut p, info) = self
+        let (id, p, info) = self
             .discs
             .open(
                 person(&cx),
@@ -501,14 +517,24 @@ impl State {
                 self.cfg.opener.clone(),
             )
             .await?;
+        let info = with_main(info, chosen);
+        let e = self.discs.get(&id).ok_or_else(manager::expired)?;
+        if let Ok(mut w) = e.memory.lock() {
+            w.kept = kept;
+            w.main = info.main;
+            w.asked_audio = asked_audio;
+            w.asked_subtitle = asked_subtitle;
+        }
+        let mut p = self.recall(&cx, &e, p).await?;
         let stream = self.stream(&cx, &id, &mut p).await?;
         let music = self.music(&cx, &id, &p).await?;
         let chapter_names = self.names(&cx, &item, &p).await;
         Ok(Json(Answer {
+            remembers: true,
             session_id: id,
             presentation: p,
             stream,
-            info: Some(with_main(info, chosen)),
+            info: Some(info),
             chapter_names,
             music,
         }))
@@ -554,6 +580,7 @@ impl State {
             .unwrap_or_default();
         let chapter_names = self.names(cx, &item, &p).await;
         Ok(Json(Answer {
+            remembers: true,
             session_id: sid,
             presentation: p,
             stream,
@@ -645,8 +672,40 @@ impl State {
 
     async fn action(&self, cx: Cx, sid: String, a: Action) -> Result<Json<Answer>, Problem> {
         let e = self.session(&cx, &sid).await?;
+        if (a.kind == "press" || (a.kind == "key" && a.key == "enter"))
+            && let Ok(mut w) = e.memory.lock()
+        {
+            w.presses = w.presses.saturating_add(1);
+        }
         let p = manager::run(&e, move |s| s.do_action(a)).await?;
+        let p = self.recall(&cx, &e, p).await?;
         self.answer(&cx, sid, p).await
+    }
+
+    /// Puts the person's choices back as a film or episode comes up, and keeps what they change.
+    async fn recall(
+        &self,
+        cx: &Cx,
+        e: &Arc<manager::Entry>,
+        mut p: Presentation,
+    ) -> Result<Presentation, Problem> {
+        let wanted = e
+            .memory
+            .lock()
+            .map(|w| w.restore(&p, !e.prefs.ignore_locks))
+            .unwrap_or_default();
+        for a in wanted {
+            let why = std::mem::take(&mut p.reason);
+            p = manager::run(e, move |s| s.do_action(a)).await?;
+            if p.reason.is_empty() {
+                p.reason = why;
+            }
+        }
+        let keep = e.memory.lock().ok().and_then(|mut w| w.saw(&p));
+        if let Some(c) = keep {
+            memory::save(cx, &e.item, e.owner.as_deref(), &c).await;
+        }
+        Ok(p)
     }
 
     async fn close(&self, cx: Cx, sid: String) -> Result<Json<serde_json::Value>, Problem> {
