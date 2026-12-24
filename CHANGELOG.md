@@ -3,6 +3,10 @@
 What changed in WittyDisc, newest first. What changed before it had a repository of its own is in the
 [WittyMediaServer changelog](https://github.com/wittywilla/WittyMediaServer/blob/master/CHANGELOG.md).
 
+## Unreleased
+
+- **One list of a disc's titles for everyone.** `disc.playback` 1.3.0's `titles` gives each title a name (and where it is from), its class, whether it is a bonus feature, a picture, and its sound and subtitle tracks. A chosen film changes which titles are bonus features, and an administrator's names win.
+
 ## 0.5.0
 
 ### Developer notes

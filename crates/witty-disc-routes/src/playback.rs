@@ -18,7 +18,7 @@ pub const DVD: &str = "disc.playback.dvd";
 /// The name a Blu-ray module offers the feature under.
 pub const BLURAY: &str = "disc.playback.bluray";
 /// The contract's version.
-pub const VERSION: &str = "1.2.0";
+pub const VERSION: &str = "1.3.0";
 
 /// How long a preview with no end plays, in seconds.
 pub const PREVIEW_SEC: f64 = 300.0;
@@ -92,6 +92,9 @@ pub struct Title {
     /// Its number, length, chapter count and whether it is the main one.
     #[serde(flatten)]
     pub info: TitleInfo,
+    /// Its first chapter's picture, at the module's `thumb` route: not for a menu, a decoy or a few seconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
     /// Its chapters, when this is the title asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scenes: Option<Vec<Scene>>,
@@ -261,10 +264,18 @@ async fn titles(cfg: Config, cx: Cx, q: Value) -> Result<Titles, Problem> {
         (Some((ttn, _, _)), Some(l)) => l.chapter_names(&cx, &ask.item, *ttn).await,
         _ => vec![],
     };
+    // A person's names win over the disc's and the numbers.
+    let own = crate::disc_names(&cx, &ask.item).await.unwrap_or_default();
     let titles = info
         .titles
         .into_iter()
-        .map(|t| {
+        .map(|mut t| {
+            if let Some(name) = own.titles.get(&t.n.to_string()).filter(|s| !s.trim().is_empty()) {
+                t.name = name.trim().to_owned();
+                t.name_from = "person".into();
+            }
+            let picture = (t.chapters > 0 && !matches!(t.class.as_str(), "menu" | "decoy" | "stub"))
+                .then(|| picture_address(cfg.module, &ask.item, t.n, 1));
             let scenes = starts
                 .as_ref()
                 .filter(|(n, _, _)| *n == t.n)
@@ -277,7 +288,7 @@ async fn titles(cfg: Config, cx: Cx, q: Value) -> Result<Titles, Problem> {
                             .map(|_| picture_address(cfg.module, &ask.item, *n, chapter))
                     })
                 });
-            Title { info: t, scenes }
+            Title { info: t, picture, scenes }
         })
         .collect();
     Ok(Titles {
@@ -457,6 +468,7 @@ mod tests {
             duration,
             chapters: 1,
             main,
+            ..Default::default()
         }
     }
 
