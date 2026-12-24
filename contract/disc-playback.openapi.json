@@ -861,6 +861,10 @@
           "music": {
             "$ref": "#/components/schemas/Stream",
             "description": "Where to play the presentation's music, when it has any. The apps play it beside stream, which stays silent of it."
+          },
+          "remembers": {
+            "type": "boolean",
+            "description": "The routes keep each person's sound, subtitles and angle for this disc and put them back the next time, so a player needn't."
           }
         },
         "required": [
