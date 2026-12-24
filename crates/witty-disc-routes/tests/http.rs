@@ -466,9 +466,12 @@ fn robin() -> Person {
 /// A person's open disc is closed when their limits no longer let them see it, and nobody else's is.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_disc_someone_may_no_longer_see_is_closed() {
-    // The made-up item 2 is for 12 and up, Sam's limit; here it is a disc.
+    // The made-up item 2 is for 12 and up, Sam's limit; here it has a disc's files and the module's own word for it.
     let disc = vec![("BDMV/index.bdmv".into(), b"INDX0200".to_vec())];
-    let (_d, h) = start_with(|o| o.item_files("2", "discs", "disc", "A disc", disc));
+    let (_d, h) = start_with(|o| {
+        o.item_files("2", "discs", "disc", "A disc", disc)
+            .identified_as("2", "disc")
+    });
     let open = async |who: &Person| {
         let a = call(&h, Some(who), "POST", "/discs/2/sessions", Some(json!({}))).await;
         assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
