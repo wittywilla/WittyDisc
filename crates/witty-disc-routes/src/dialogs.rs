@@ -418,7 +418,7 @@ impl State {
             .enumerate()
             .map(|(i, t)| {
                 json!({"ttn": t.n, "label": format!("Bonus {unit} {}", t.n), "name": title_name(t.n),
-                       "placeholder": format!("Bonus feature {}", i + 1)})
+                       "placeholder": if t.name.is_empty() { format!("Bonus feature {}", i + 1) } else { t.name.clone() }})
             })
             .collect();
         Ok(Json(json!({

@@ -622,6 +622,94 @@ pub struct TitleInfo {
     /// The main feature.
     #[serde(skip_serializing_if = "is_false")]
     pub main: bool,
+    /// What to call it: a person's name, else the disc's own, else one by number.
+    pub name: String,
+    /// Where the name is from: `person`, `disc` or `number`.
+    #[serde(rename = "nameFrom")]
+    pub name_from: String,
+    /// The ranking's class: `main`, `playAll`, `episode`, `menu`, `decoy`, `part`, `duplicate`,
+    /// `alternate`, `intro`, `stub`, `trailer`, `featurette` or `extra`.
+    pub class: String,
+    /// An extra a person should be offered. The one source of truth: consumers don't work it out.
+    pub bonus: bool,
+    /// The sound tracks in the disc's tables; empty when unknown.
+    pub audio: Vec<AudioTrack>,
+    /// The subtitles in the disc's tables; empty when unknown.
+    pub subtitles: Vec<SubtitleTrack>,
+}
+
+/// One sound track of a title, from the disc's tables.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudioTrack {
+    /// The language code as the disc writes it; empty when it gives none.
+    pub language: String,
+    /// The coding, such as `ac3` or `TrueHD`.
+    pub codec: String,
+    /// How many channels; 0 (left out) when the tables don't say.
+    #[serde(skip_serializing_if = "is_zero_i")]
+    pub channels: i64,
+}
+
+/// One subtitle track of a title, from the disc's tables.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SubtitleTrack {
+    /// The language code as the disc writes it; empty when it gives none.
+    pub language: String,
+}
+
+/// Anything shorter is never offered as an extra.
+pub const BONUS_MIN_SEC: f64 = 15.0;
+
+/// Whether a title of this class and length is an extra to offer: not the film, a play-all, an episode, a menu,
+/// a decoy, a part, a duplicate, another cut or a few seconds of video.
+pub fn is_bonus(class: &str, duration: f64) -> bool {
+    matches!(class, "intro" | "trailer" | "featurette" | "extra") && duration >= BONUS_MIN_SEC
+}
+
+/// The class a title has by its length alone: for a film that stops being the film.
+pub fn length_class(duration: f64) -> &'static str {
+    if duration < BONUS_MIN_SEC {
+        "stub"
+    } else if duration < 4.0 * 60.0 {
+        "trailer"
+    } else if duration < 45.0 * 60.0 {
+        "featurette"
+    } else {
+        "extra"
+    }
+}
+
+/// Names by number every title that has no name from a person or the disc: "The film", "Bonus feature N" (the
+/// extras counted longest first, as a disc's page lists them), else "Title N" (a Blu-ray's "Playlist 00800").
+/// An episode keeps the "Episode N" its engine gave it. Call it again when the film or an extra changes.
+pub fn number_titles(kind: &str, titles: &mut [TitleInfo]) {
+    let mut extras: Vec<usize> = (0..titles.len()).filter(|&i| titles[i].bonus).collect();
+    extras.sort_by(|&a, &b| {
+        titles[b].duration.total_cmp(&titles[a].duration).then(titles[a].n.cmp(&titles[b].n))
+    });
+    let mut place = vec![0; titles.len()];
+    for (k, &i) in extras.iter().enumerate() {
+        place[i] = k + 1;
+    }
+    for (i, t) in titles.iter_mut().enumerate() {
+        if matches!(t.name_from.as_str(), "person" | "disc") {
+            continue;
+        }
+        t.name_from = "number".into();
+        if t.main {
+            t.name = "The film".into();
+        } else if t.bonus {
+            t.name = format!("Bonus feature {}", place[i]);
+        } else if t.class != "episode" || !t.name.starts_with("Episode ") {
+            t.name = if kind == "bluray" {
+                format!("Playlist {:05}", t.n)
+            } else {
+                format!("Title {}", t.n)
+            };
+        }
+    }
 }
 
 /// Describes an opened disc.

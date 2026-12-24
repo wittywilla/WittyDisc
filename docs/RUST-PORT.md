@@ -39,7 +39,7 @@ installed).
 ## The disc playback shared feature
 
 Another module, such as WittyTV's disc channels and clip preview, plays a disc's titles without its menus
-through the shared feature `disc.playback.dvd` (DVDs) or `disc.playback.bluray` (Blu-rays) 1.2.0: the server allows one
+through the shared feature `disc.playback.dvd` (DVDs) or `disc.playback.bluray` (Blu-rays) 1.3.0: the server allows one
 provider per name. The contract of both is `contract/disc.playback.json`, written out under the module's own name.
 
 | Call | Request | Answer |

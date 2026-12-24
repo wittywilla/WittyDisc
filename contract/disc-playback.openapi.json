@@ -927,6 +927,51 @@
                 },
                 "main": {
                   "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "nameFrom": {
+                  "type": "string",
+                  "enum": [
+                    "person",
+                    "disc",
+                    "number"
+                  ]
+                },
+                "class": {
+                  "type": "string"
+                },
+                "bonus": {
+                  "type": "boolean"
+                },
+                "audio": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "language": {
+                        "type": "string"
+                      },
+                      "codec": {
+                        "type": "string"
+                      },
+                      "channels": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                },
+                "subtitles": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "language": {
+                        "type": "string"
+                      }
+                    }
+                  }
                 }
               }
             }

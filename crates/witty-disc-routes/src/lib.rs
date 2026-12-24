@@ -109,8 +109,17 @@ fn with_main(mut info: Info, chosen: Option<i64>) -> Info {
     if let Some(n) = chosen.filter(|n| info.titles.iter().any(|t| t.n == *n)) {
         info.main = n;
         for t in &mut info.titles {
+            let was = t.main;
             t.main = t.n == n;
+            if t.main {
+                (t.class, t.bonus) = ("main".into(), false);
+            } else if was || t.class == "main" {
+                // The engine's pick is one of the others when someone chose another film.
+                t.class = witty_disc_session::length_class(t.duration).into();
+                t.bonus = witty_disc_session::is_bonus(&t.class, t.duration);
+            }
         }
+        witty_disc_session::number_titles(&info.kind, &mut info.titles);
     }
     info
 }
