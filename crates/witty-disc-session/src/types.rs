@@ -623,12 +623,14 @@ pub struct TitleInfo {
     #[serde(skip_serializing_if = "is_false")]
     pub main: bool,
     /// What to call it: a person's name, else the disc's own, else one by number.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub name: String,
     /// Where the name is from: `person`, `disc` or `number`.
-    #[serde(rename = "nameFrom")]
+    #[serde(rename = "nameFrom", skip_serializing_if = "String::is_empty")]
     pub name_from: String,
     /// The ranking's class: `main`, `playAll`, `episode`, `menu`, `decoy`, `part`, `duplicate`,
     /// `alternate`, `intro`, `stub`, `trailer`, `featurette` or `extra`.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub class: String,
     /// An extra a person should be offered. The one source of truth: consumers don't work it out.
     pub bonus: bool,
