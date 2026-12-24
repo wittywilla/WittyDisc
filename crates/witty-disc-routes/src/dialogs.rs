@@ -320,7 +320,7 @@ impl State {
             .get_item(item, &host::GetItemParams::default())
             .await
             .map_err(crate::files::lost_item)?;
-        if self.cfg.kinds.contains(&it.kind.as_str()) {
+        if crate::is_ours(&it, self.cfg.module, self.cfg.kinds) {
             Ok(it)
         } else {
             Err(none())

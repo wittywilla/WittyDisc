@@ -94,13 +94,27 @@ pub async fn host_disc(
     item: &str,
     kinds: &[&str],
 ) -> Result<Box<dyn DiscFs>, Problem> {
-    open_disc(host, item, kinds, None).await
+    open_disc(host, item, "", kinds, None).await
+}
+
+/// Whether an item is one of `module`'s discs: its kind, or the module's own word for it, is one of
+/// `kinds`; or, for a disc the server named itself (it stays a film or a show), the module gave it the
+/// route to its player.
+pub fn is_ours(it: &host::Item, module: &str, kinds: &[&str]) -> bool {
+    let player = format!("/play/disc/{module}/");
+    kinds.contains(&it.kind.as_str())
+        || it.module_kind.as_deref().is_some_and(|k| kinds.contains(&k))
+        || it
+            .play_route
+            .as_deref()
+            .is_some_and(|r| !module.is_empty() && r.starts_with(&player))
 }
 
 /// [`host_disc`], with the files made into a disc by `open` when the module gives one.
 pub(crate) async fn open_disc(
     host: HostClient,
     item: &str,
+    module: &str,
     kinds: &[&str],
     open: Option<OpenFiles>,
 ) -> Result<Box<dyn DiscFs>, Problem> {
@@ -108,12 +122,12 @@ pub(crate) async fn open_disc(
         .get_item(item, &host::GetItemParams::default())
         .await
         .map_err(lost_item)?;
-    if !kinds.contains(&it.kind.as_str()) {
+    if !is_ours(&it, module, kinds) {
         return Err(Problem::new(
             400,
             "DISC400",
             "This isn't a disc this module plays",
-            it.kind,
+            "Another player plays it.",
         ));
     }
     // One cache for the whole disc: a folder of a hundred files takes no more memory than an image.

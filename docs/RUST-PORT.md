@@ -36,10 +36,11 @@ the SDK pin. Tests: `views::tests` in the crate, the manifest check in `tests/ht
 `node --test views/test/*.test.mjs` (also run by `views::tests::the_views_logic_passes_its_node_tests` when node is
 installed).
 
-## The `disc.playback` shared feature
+## The disc playback shared feature
 
 Another module, such as WittyTV's disc channels and clip preview, plays a disc's titles without its menus
-through the shared feature `disc.playback` 1.2.0. The contract is `contract/disc.playback.json`.
+through the shared feature `disc.playback.dvd` (DVDs) or `disc.playback.bluray` (Blu-rays) 1.2.0: the server allows one
+provider per name. The contract of both is `contract/disc.playback.json`, written out under the module's own name.
 
 | Call | Request | Answer |
 |---|---|---|
@@ -47,12 +48,12 @@ through the shared feature `disc.playback` 1.2.0. The contract is `contract/disc
 | `stream` | `{item, ttn?, chapter?}` (title 0: the main one; chapter 0: the start) | `{ttn, url, token, durationSec}`: the host's stream of that title, from that chapter |
 
 A disc module offers it in three steps:
-1. Call `witty_disc_routes::playback::playback(module, &config)` on its `Module`.
-2. Merge `playback::manifest_fragment()` into `witty.json`. The fragment holds `provides` and the
+1. Call `witty_disc_routes::playback::playback(module, &config, playback::DVD)` on its `Module`.
+2. Merge `playback::manifest_fragment(playback::DVD)` into `witty.json`. The fragment holds `provides` and the
    `features.provide` permission.
-3. Have its build call `playback::write_contract(package_root)`.
+3. Have its build call `playback::write_contract(package_root, playback::DVD)`.
 
-The caller declares `uses: [{"name": "disc.playback", "range": ">=1.0.0 <2.0.0"}]` and the
+The caller declares `uses: [{"name": "disc.playback.dvd", "range": ">=1.0.0 <2.0.0"}]` and the
 `features.use` permission.
 
 The rules match the disc player's:

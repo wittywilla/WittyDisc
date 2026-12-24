@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! The `disc.playback` shared feature: what another module (a TV channel, a clip preview) needs to play a disc
+//! The disc playback shared feature (`disc.playback.dvd`, `disc.playback.bluray`): what another module (a TV channel, a clip preview) needs to play a disc
 //! without its menus. `titles` lists a disc's titles with their lengths, and for a title asked for its scenes with their
-//! pictures; `stream` plays one title, from a chapter or a second and to a second, as the host's stream. A disc module offers it with [`playback`] and merges [`manifest_fragment`] into its manifest and ships [`CONTRACT`] ([`write_contract`]).
+//! pictures; `stream` plays one title, from a chapter or a second and to a second, as the host's stream. A disc module offers it with [`playback`] and merges [`manifest_fragment`] into its manifest and ships the contract ([`write_contract`]). The server allows one provider per name, so each module
+//! offers its own name, with the same contract.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -12,8 +13,10 @@ use witty_disc_session::{Info, Media, Presentation, Start, TitleInfo};
 
 use crate::{Config, stream, thumbs, with_main};
 
-/// The feature's name.
-pub const NAME: &str = "disc.playback";
+/// The name a DVD module offers the feature under.
+pub const DVD: &str = "disc.playback.dvd";
+/// The name a Blu-ray module offers the feature under.
+pub const BLURAY: &str = "disc.playback.bluray";
 /// The contract's version.
 pub const VERSION: &str = "1.2.0";
 
@@ -22,22 +25,34 @@ pub const PREVIEW_SEC: f64 = 300.0;
 /// The tallest picture of a preview, in pixels.
 pub const PREVIEW_HEIGHT: i64 = 360;
 
-/// The feature's contract: its calls and their schemas.
-pub const CONTRACT: &str = include_str!("../../../contract/disc.playback.json");
+/// The contract as written for `disc.playback`; [`contract`] gives it the module's own name.
+const TEMPLATE: &str = include_str!("../../../contract/disc.playback.json");
+
+/// The feature's contract under `name`: its calls and their schemas.
+pub fn contract(name: &str) -> String {
+    TEMPLATE.replacen(
+        "\"name\": \"disc.playback\"",
+        &format!("\"name\": \"{name}\""),
+        1,
+    )
+}
+
 /// Where a module's package keeps the contract.
-pub const CONTRACT_FILE: &str = "disc.playback.json";
+pub fn contract_file(name: &str) -> String {
+    format!("{name}.json")
+}
 
 /// What a disc module merges into its manifest: the feature in `provides`, and the permission to offer it.
-pub fn manifest_fragment() -> Value {
+pub fn manifest_fragment(name: &str) -> Value {
     json!({
-        "provides": [{ "name": NAME, "version": VERSION, "contract": CONTRACT_FILE }],
+        "provides": [{ "name": name, "version": VERSION, "contract": contract_file(name) }],
         "permissions": [{ "capability": "features.provide", "why": "Lets TV channels and previews play a disc's titles." }]
     })
 }
 
 /// Writes the contract into a module's package folder, where the manifest says it is.
-pub fn write_contract(root: impl AsRef<std::path::Path>) -> std::io::Result<()> {
-    std::fs::write(root.as_ref().join(CONTRACT_FILE), CONTRACT)
+pub fn write_contract(root: impl AsRef<std::path::Path>, name: &str) -> std::io::Result<()> {
+    std::fs::write(root.as_ref().join(contract_file(name)), contract(name))
 }
 
 /// The call's question: which disc, and for `stream` which title and chapter.
@@ -423,13 +438,13 @@ async fn play(cfg: Config, cx: Cx, q: Value) -> Result<Playout, Problem> {
     })
 }
 
-/// Offers `disc.playback` on `module`.
-pub fn playback(module: Module, cfg: &Config) -> Module {
+/// Offers the feature on `module` under `name` ([`DVD`] or [`BLURAY`]).
+pub fn playback(module: Module, cfg: &Config, name: &'static str) -> Module {
     let (a, b, c) = (cfg.clone(), cfg.clone(), cfg.clone());
     module
-        .feature(NAME, "titles", move |cx, q| titles(a.clone(), cx, q))
-        .feature(NAME, "stream", move |cx, q| play(b.clone(), cx, q))
-        .feature(NAME, "media", move |cx, q| media(c.clone(), cx, q))
+        .feature(name, "titles", move |cx, q| titles(a.clone(), cx, q))
+        .feature(name, "stream", move |cx, q| play(b.clone(), cx, q))
+        .feature(name, "media", move |cx, q| media(c.clone(), cx, q))
 }
 
 #[cfg(test)]
