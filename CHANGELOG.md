@@ -7,6 +7,8 @@ What changed in WittyDisc, newest first. What changed before it had a repository
 
 ### Developer notes
 
+- **DVD and Blu-ray players can be on together.** The shared feature is `disc.playback.dvd` or `disc.playback.bluray`: `playback`, `manifest_fragment` and `write_contract` take the name. A disc the server names itself (kind `movie`, the module's word `dvd-iso` or `bluray-…`) opens a session too (`is_ours`).
+
 - **A movie or a series is the disc's kind.** Choosing what is on a disc also sets the item's kind, on its own, where the module lists `movie` and `show` in `extends.scan.itemKinds`. The clip prepared early is asked for with `warm`.
 - **The next menu clip is prepared early.** `Session::upcoming` says which clip follows a menu's intro when nobody does anything, and `witty-disc-routes` starts its stream before the showing one ends, so menus go on without a gap. A stream prepared for a screen the viewer left is ended at once. A session that doesn't answer it works as before.
 - **A second sound and a second picture.** A `Media` can carry `second_audio` (a commentary to mix in) and `second_video` (picture in picture), and a `TitleView` lists what the disc offers. New actions `secondaryAudio` and `secondaryVideo` turn them on and off. `witty_disc_routes::transcode` asks the host for the stream, asks again without what the host can't do, and `Stream.without` says what is missing. A viewer can choose what happens to a high-dynamic-range picture (`hdr` when a disc is opened).

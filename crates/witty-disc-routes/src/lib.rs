@@ -35,7 +35,7 @@ pub use dialogs::{
     disc_play_query, disc_settings, manifest_fragment, names_key, play_query, say_content,
     settings_key,
 };
-pub use files::{HostFiles, host_disc};
+pub use files::{HostFiles, host_disc, is_ours};
 pub use manager::{Discs, Limits};
 pub use stream::{Picture, Started, Stream, StreamOptions, Streamer, put_seconds, transcode};
 pub use thumbs::Labels;
@@ -88,7 +88,9 @@ pub type MainTitle = Arc<
 impl Config {
     /// Opens an item's disc from the host, the module's own way when it has one.
     async fn disc(&self, cx: &Cx, item: &str) -> Result<Box<dyn DiscFs>, Problem> {
-        files::open_disc(cx.host().clone(), item, self.kinds, self.open_files.clone()).await
+        let host = cx.host().clone();
+        let open = self.open_files.clone();
+        files::open_disc(host, item, self.module, self.kinds, open).await
     }
 
     /// The film an administrator chose for `item`, if one did.

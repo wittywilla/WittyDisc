@@ -237,7 +237,7 @@ async fn child() {
     let module = Module::new()
         .routes(router)
         .event(witty::events::USER_LIMITS_CHANGED, limits);
-    let _ = witty_disc_routes::playback::playback(module, &config())
+    let _ = witty_disc_routes::playback::playback(module, &config(), witty_disc_routes::playback::DVD)
         .run()
         .await;
 }
@@ -337,8 +337,8 @@ fn start_with(more: impl FnOnce(Options) -> Options) -> (tempfile::TempDir, Witt
         "extends": {"scan": {"process": "main", "identify": true, "libraryKinds": ["discs"],
                              "itemKinds": ["movie", "show"]}}});
     let manifest = merged(manifest, manifest_fragment("views", &["disc"]));
-    let manifest = merged(manifest, witty_disc_routes::playback::manifest_fragment());
-    witty_disc_routes::playback::write_contract(dir.path()).unwrap();
+    let manifest = merged(manifest, witty_disc_routes::playback::manifest_fragment(witty_disc_routes::playback::DVD));
+    witty_disc_routes::playback::write_contract(dir.path(), witty_disc_routes::playback::DVD).unwrap();
     for (name, text) in [
         ("witty.json", manifest.to_string()),
         ("api.json", routes.to_string()),
@@ -1108,7 +1108,7 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
     let uses = ["features.use".to_owned()];
     let c = h.client_with(Some(&sam()), &uses);
     let t = c
-        .call_feature("disc.playback", "titles", &json!({"item": "7"}))
+        .call_feature("disc.playback.dvd", "titles", &json!({"item": "7"}))
         .await
         .unwrap();
     assert_eq!(t["titles"][0]["n"], 1);
@@ -1127,7 +1127,7 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
         200
     );
     let t1 = c
-        .call_feature("disc.playback", "titles", &json!({"item": "7", "ttn": 0}))
+        .call_feature("disc.playback.dvd", "titles", &json!({"item": "7", "ttn": 0}))
         .await
         .unwrap();
     assert_eq!(
@@ -1140,14 +1140,14 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
         ])
     );
     let e = c
-        .call_feature("disc.playback", "titles", &json!({"item": "7", "ttn": 9}))
+        .call_feature("disc.playback.dvd", "titles", &json!({"item": "7", "ttn": 9}))
         .await
         .unwrap_err();
     assert_eq!(e.status, 404);
     // Title 0 is the main one; the answer is the host's stream and the title's length.
     let s = c
         .call_feature(
-            "disc.playback",
+            "disc.playback.dvd",
             "stream",
             &json!({"item": "7", "ttn": 0, "chapter": 2}),
         )
@@ -1162,19 +1162,19 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
     assert_eq!(s["durationSec"], t["titles"][0]["durationSec"]);
     // No such title, not a disc, and a copy-protected disc are each refused.
     let e = c
-        .call_feature("disc.playback", "stream", &json!({"item": "7", "ttn": 9}))
+        .call_feature("disc.playback.dvd", "stream", &json!({"item": "7", "ttn": 9}))
         .await
         .unwrap_err();
     assert_eq!(e.status, 404);
     let e = c
-        .call_feature("disc.playback", "titles", &json!({"item": "1"}))
+        .call_feature("disc.playback.dvd", "titles", &json!({"item": "1"}))
         .await
         .unwrap_err();
     assert_eq!(e.status, 400);
     let (_d2, h2) = start_with(protected);
     let e = h2
         .client_with(Some(&sam()), &uses)
-        .call_feature("disc.playback", "titles", &json!({"item": "50"}))
+        .call_feature("disc.playback.dvd", "titles", &json!({"item": "50"}))
         .await
         .unwrap_err();
     assert_eq!(e.status, 403);
@@ -1187,13 +1187,13 @@ async fn every_example_of_disc_playback_is_answered_as_its_contract_says() {
     let (_dir, h) = start();
     let uses = ["features.use".to_owned()];
     let c = h.client_with(Some(&sam()), &uses);
-    let contract: Value = serde_json::from_str(witty_disc_routes::playback::CONTRACT).unwrap();
+    let contract: Value = serde_json::from_str(&witty_disc_routes::playback::contract(witty_disc_routes::playback::DVD)).unwrap();
     let mut n = 0;
     for call in contract["calls"].as_array().unwrap() {
         for e in call["examples"].as_array().unwrap() {
             let got = c
                 .call_feature(
-                    "disc.playback",
+                    "disc.playback.dvd",
                     call["name"].as_str().unwrap(),
                     &e["request"],
                 )
@@ -1216,7 +1216,7 @@ async fn a_cut_starts_at_from_and_stops_by_itself_at_to() {
     let c = h.client_with(Some(&sam()), &uses);
     let stream = |q: Value| {
         let c = &c;
-        async move { c.call_feature("disc.playback", "stream", &q).await }
+        async move { c.call_feature("disc.playback.dvd", "stream", &q).await }
     };
     // The start and the length reach the streamer; the answer's length is the cut's.
     let s = stream(json!({"item": "7", "from": 100, "to": 160}))
@@ -1272,7 +1272,7 @@ async fn a_preview_is_low_power_small_and_ends_after_five_minutes() {
     let c = h.client_with(Some(&sam()), &uses);
     let s = c
         .call_feature(
-            "disc.playback",
+            "disc.playback.dvd",
             "stream",
             &json!({"item": "7", "preview": true}),
         )
@@ -1286,7 +1286,7 @@ async fn a_preview_is_low_power_small_and_ends_after_five_minutes() {
     // It counts from where it starts, and an end that is asked for is kept.
     let s = c
         .call_feature(
-            "disc.playback",
+            "disc.playback.dvd",
             "stream",
             &json!({"item": "7", "from": 1000, "preview": true}),
         )
@@ -1298,7 +1298,7 @@ async fn a_preview_is_low_power_small_and_ends_after_five_minutes() {
     );
     let s = c
         .call_feature(
-            "disc.playback",
+            "disc.playback.dvd",
             "stream",
             &json!({"item": "7", "from": 1000, "to": 1030, "preview": true}),
         )
@@ -1311,7 +1311,7 @@ async fn a_preview_is_low_power_small_and_ends_after_five_minutes() {
     // Near the title's end it stops there.
     let s = c
         .call_feature(
-            "disc.playback",
+            "disc.playback.dvd",
             "stream",
             &json!({"item": "7", "from": 3500, "preview": true}),
         )
@@ -1327,7 +1327,7 @@ async fn media_gives_the_titles_disc_media_and_where_the_cut_falls_in_it() {
     let c = h.client_with(Some(&sam()), &uses);
     let ask = |q: Value| {
         let c = &c;
-        async move { c.call_feature("disc.playback", "media", &q).await }
+        async move { c.call_feature("disc.playback.dvd", "media", &q).await }
     };
     // The main title: its media as the host takes it, and the whole title as the cut.
     let m = ask(json!({"item": "7", "ttn": 0})).await.unwrap();
