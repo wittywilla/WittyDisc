@@ -14,10 +14,10 @@
 mod dialogs;
 mod files;
 mod manager;
+mod memory;
 pub mod playback;
 mod stream;
 mod thumbs;
-mod memory;
 pub mod views;
 
 #[cfg(test)]
@@ -448,6 +448,11 @@ fn number(s: &str) -> i64 {
         .unwrap_or(0)
 }
 
+/// The title or playlist an address names, 0 being one; `None` for what is no such number.
+fn title_number(s: &str) -> Option<i64> {
+    s.parse().ok().filter(|n| *n >= 0)
+}
+
 /// Only the person who opened a disc uses its session: anyone else holding its id is told it has ended, as if
 /// it never was. A session opened with no person is the module's own.
 pub fn may_use(owner: Option<&str>, person: Option<&str>) -> bool {
@@ -619,10 +624,10 @@ impl State {
     async fn thumb(&self, cx: Cx, item: String, ttn: String, n: String) -> Result<Bytes, Problem> {
         let none = || Problem::new(404, "DISC404", "No such picture", "");
         let n = number(&n);
-        let ttn = number(&ttn);
-        if ttn < 1 || n < 1 {
+        // A Blu-ray's or AVCHD disc's first playlist is number 0.
+        let Some(ttn) = title_number(&ttn).filter(|_| n >= 1) else {
             return Err(none());
-        }
+        };
         cx.host()
             .get_item(&item, &host::GetItemParams::default())
             .await

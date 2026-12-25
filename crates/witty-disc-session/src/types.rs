@@ -683,13 +683,16 @@ pub fn length_class(duration: f64) -> &'static str {
     }
 }
 
-/// Names by number every title that has no name from a person or the disc: "The film", "Bonus feature N" (the
+/// Names by number every title that has no name from a person or the disc: "The movie", "Bonus feature N" (the
 /// extras counted longest first, as a disc's page lists them), else "Title N" (a Blu-ray's "Playlist 00800").
 /// An episode keeps the "Episode N" its engine gave it. Call it again when the film or an extra changes.
 pub fn number_titles(kind: &str, titles: &mut [TitleInfo]) {
     let mut extras: Vec<usize> = (0..titles.len()).filter(|&i| titles[i].bonus).collect();
     extras.sort_by(|&a, &b| {
-        titles[b].duration.total_cmp(&titles[a].duration).then(titles[a].n.cmp(&titles[b].n))
+        titles[b]
+            .duration
+            .total_cmp(&titles[a].duration)
+            .then(titles[a].n.cmp(&titles[b].n))
     });
     let mut place = vec![0; titles.len()];
     for (k, &i) in extras.iter().enumerate() {
@@ -701,7 +704,7 @@ pub fn number_titles(kind: &str, titles: &mut [TitleInfo]) {
         }
         t.name_from = "number".into();
         if t.main {
-            t.name = "The film".into();
+            t.name = "The movie".into();
         } else if t.bonus {
             t.name = format!("Bonus feature {}", place[i]);
         } else if t.class != "episode" || !t.name.starts_with("Episode ") {

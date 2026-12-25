@@ -434,6 +434,12 @@ fn numbers_in_addresses() {
     assert_eq!(crate::number("3.png"), 3);
     assert_eq!(crate::number("12.wav"), 12);
     assert_eq!(crate::number("x"), 0);
+    // An AVCHD disc's film is playlist 0, and its scenes have pictures too.
+    assert_eq!(crate::title_number("0"), Some(0));
+    assert_eq!(
+        (crate::title_number("x"), crate::title_number("-1")),
+        (None, None)
+    );
 }
 
 const CONTRACT: &str = include_str!("../../../contract/disc-playback.openapi.json");

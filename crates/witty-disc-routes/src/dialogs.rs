@@ -2,7 +2,7 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! The two dialogs of a disc: "Disc settings" (what is on it, how it starts, the insert effect) and "Name titles and
-//! scenes" (an administrator's names for the film, its scenes and the bonus titles).
+//! scenes" (an administrator's names for the movie, its scenes and the bonus titles).
 //!
 //! Both are kept in the module's store, per disc, and shown to everyone; only an administrator saves. The routes
 //! answer each dialog's fields and values as JSON and take the values back; [`manifest_fragment`] is what a module
@@ -408,7 +408,7 @@ impl State {
                     json!({"n": n, "name": name, "placeholder": format!("Scene {n}")})
                 })
                 .collect();
-            json!({"ttn": t.n, "label": "The film", "name": title_name(t.n),
+            json!({"ttn": t.n, "label": "The movie", "name": title_name(t.n),
                    "placeholder": it.title, "scenes": scenes})
         });
         let bonus: Vec<Value> = info
@@ -423,7 +423,7 @@ impl State {
             .collect();
         Ok(Json(json!({
             "title": "Name titles and scenes",
-            "description": format!("Your own names for the film, its scenes and the disc's other {unit}s, for everyone."),
+            "description": format!("Your own names for the movie, its scenes and the disc's other {unit}s, for everyone."),
             "editable": cx.person().is_some_and(|p| p.admin),
             "film": film,
             "bonus": bonus,
