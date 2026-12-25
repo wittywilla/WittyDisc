@@ -5,6 +5,7 @@ What changed in WittyDisc, newest first. What changed before it had a repository
 
 ## Unreleased
 
+- **A scene picture made again shows at once.** Browsers ask each time and are told when what they hold is still right.
 - **A scene opens at its place.** A film is streamed whole, and the player goes to the scene inside it; you can also go back before it.
 - **One list of a disc's titles for everyone.** `disc.playback` 1.3.0's `titles` gives each title a name (and where it is from), its class, whether it is a bonus feature, a picture, and its sound and subtitle tracks. A chosen film changes which titles are bonus features, and an administrator's names win.
 

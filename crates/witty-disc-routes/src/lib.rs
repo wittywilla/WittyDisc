@@ -26,7 +26,10 @@ mod tests;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use witty::web::{Json, Path, Query, Router, delete, get, header, post};
+use witty::web::{
+    HeaderMap, IntoResponse, Json, Path, Query, Response, Router, StatusCode, delete, get, header,
+    post,
+};
 use witty::{Cx, Problem, host};
 use witty_disc_fs::{DiscFs, Listed};
 use witty_disc_session::{Action, Info, Opener, Prefs, Presentation, Start, SubEvent};
@@ -241,8 +244,10 @@ pub fn routes_of(cfg: Config, discs: Arc<Discs>) -> Router {
             "/discs/{item}/thumb/{ttn}/{n}",
             get({
                 let st = s(&st);
-                move |cx: Cx, Path((item, ttn, n)): Path<(String, String, String)>| async move {
-                    st.thumb(cx, item, ttn, n).await
+                move |cx: Cx, Path((item, ttn, n)): Path<(String, String, String)>, headers: HeaderMap| async move {
+                    st.thumb(cx, item, ttn, n)
+                        .await
+                        .map(|jpg| picture_reply(&headers, jpg))
                 }
             }),
         )
@@ -418,6 +423,31 @@ fn blob(kind: &'static str, cache: &'static str, b: Vec<u8>) -> Bytes {
         [(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, cache)],
         b,
     )
+}
+
+/// A chapter's picture. Its address stays the same when the picture is made again, so a browser asks each time
+/// (`no-cache`) and is answered 304 while what it holds is still the picture.
+fn picture_reply(asked: &HeaderMap, jpg: Vec<u8>) -> Response {
+    // FNV-1a: a mark of the bytes, not a safeguard.
+    let mark = jpg.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    let tag = format!("\"{mark:016x}-{:x}\"", jpg.len());
+    let held = asked
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split(',')
+                .any(|t| t.trim().trim_start_matches("W/") == tag)
+        });
+    let kept = [
+        (header::CACHE_CONTROL, "private, no-cache".to_string()),
+        (header::ETAG, tag),
+    ];
+    if held {
+        return (StatusCode::NOT_MODIFIED, kept).into_response();
+    }
+    (kept, [(header::CONTENT_TYPE, "image/jpeg")], jpg).into_response()
 }
 
 /// The longest window of subtitles one call reads, in seconds: they are read off the disc, and a window the
@@ -621,7 +651,13 @@ impl State {
 
     /// A picture of chapter `n` of title `ttn`. The item is checked on every call, as streams are; where each
     /// chapter begins is kept for the last few titles, so a page of scenes opens its disc once.
-    async fn thumb(&self, cx: Cx, item: String, ttn: String, n: String) -> Result<Bytes, Problem> {
+    async fn thumb(
+        &self,
+        cx: Cx,
+        item: String,
+        ttn: String,
+        n: String,
+    ) -> Result<Vec<u8>, Problem> {
         let none = || Problem::new(404, "DISC404", "No such picture", "");
         let n = number(&n);
         // A Blu-ray's or AVCHD disc's first playlist is number 0.
@@ -674,8 +710,7 @@ impl State {
         };
         let idx = usize::try_from(n - 1).map_err(|_| none())?;
         let (media, at) = chapters.get(idx).cloned().flatten().ok_or_else(none)?;
-        let jpg = self.cfg.streamer.still(&cx, &item, &media, at).await?;
-        Ok(blob("image/jpeg", "private, max-age=86400", jpg))
+        self.cfg.streamer.still(&cx, &item, &media, at).await
     }
 
     async fn current(&self, cx: Cx, sid: String) -> Result<Json<Answer>, Problem> {

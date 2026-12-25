@@ -786,7 +786,7 @@ async fn a_chapter_picture_is_a_cached_jpeg_and_bad_asks_are_404() {
     assert_eq!(a.status, 200);
     assert_eq!(
         (a.kind.as_deref(), a.cache.as_deref()),
-        (Some("image/jpeg"), Some("private, max-age=86400"))
+        (Some("image/jpeg"), Some("private, no-cache"))
     );
     assert_eq!(a.body, JPG);
     for bad in [

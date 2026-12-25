@@ -701,3 +701,16 @@ fn a_folder_discs_files_are_found_by_their_path_not_their_name() {
         "a single file has only its name"
     );
 }
+
+#[test]
+fn a_picture_is_asked_for_each_time_and_sent_only_when_it_changed() {
+    use witty::web::{HeaderMap, header};
+    let first = crate::picture_reply(&HeaderMap::new(), b"one".to_vec());
+    assert_eq!(first.status(), 200);
+    assert_eq!(first.headers()[header::CACHE_CONTROL], "private, no-cache");
+    let tag = first.headers()[header::ETAG].clone();
+    let mut held = HeaderMap::new();
+    held.insert(header::IF_NONE_MATCH, tag);
+    assert_eq!(crate::picture_reply(&held, b"one".to_vec()).status(), 304);
+    assert_eq!(crate::picture_reply(&held, b"two".to_vec()).status(), 200);
+}
