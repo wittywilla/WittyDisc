@@ -15,7 +15,7 @@ serde.workspace = true
 thiserror.workspace = true
 tokio = { version = "1", features = ["sync"] }
 # The same revision witty-disc-routes is built on.
-witty = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "b6ea990fcbae3375feae43be04b104c17a46ae18", optional = true }
+witty = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "3e8a87a40cd59d87a5f13c63b490c576fb28b372", optional = true }
 
 [features]
 # Audio CDs are read through and checked too, not only recognised (WittyCD). It brings witty-disc-image's
