@@ -61,7 +61,12 @@ impl Session for Fake {
             ..Default::default()
         });
         Presentation {
-            kind: "menu".into(),
+            // Its third scene answers as a title does.
+            kind: if matches!(how, Start::Title { chapter: 2, .. }) {
+                "title".into()
+            } else {
+                "menu".into()
+            },
             serial: self.serial,
             title,
             media: (!unplayable).then(|| Media {
@@ -1379,4 +1384,24 @@ async fn media_gives_the_titles_disc_media_and_where_the_cut_falls_in_it() {
             .status,
         404
     );
+}
+
+/// A scene's stream is the whole title's: the player goes to the scene inside it, on the title's own clock.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scene_is_played_in_the_whole_titles_stream() {
+    let (_d, h) = start();
+    let a = call(
+        &h,
+        Some(&sam()),
+        "POST",
+        "/discs/7/sessions",
+        Some(json!({"start": {"mode": "title", "ttn": 1, "chapter": 2}})),
+    )
+    .await;
+    assert_eq!(a.status, 200);
+    let v = a.json();
+    assert_eq!(v["presentation"]["kind"], "title");
+    assert_eq!(v["presentation"]["media"]["startSec"], 20.0);
+    assert_eq!(v["stream"]["url"], "/hls/fixed");
+    h.stop().await;
 }
