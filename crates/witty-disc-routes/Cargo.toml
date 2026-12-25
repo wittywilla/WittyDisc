@@ -10,7 +10,7 @@ repository.workspace = true
 [dependencies]
 witty-disc-fs = { path = "../witty-disc-fs" }
 witty-disc-session = { path = "../witty-disc-session" }
-witty = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "ec8585ccdffbce67aeac8ae94be0158cf1344530" }
+witty = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "b6ea990fcbae3375feae43be04b104c17a46ae18" }
 serde.workspace = true
 serde_json.workspace = true
 tokio = { version = "1", features = ["rt", "time", "sync"] }
@@ -19,8 +19,8 @@ getrandom = "0.4"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "time", "sync", "macros", "test-util"] }
-witty-host = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "ec8585ccdffbce67aeac8ae94be0158cf1344530" }
-witty-manifest = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "ec8585ccdffbce67aeac8ae94be0158cf1344530" }
+witty-host = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "b6ea990fcbae3375feae43be04b104c17a46ae18" }
+witty-manifest = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "b6ea990fcbae3375feae43be04b104c17a46ae18" }
 axum = "0.8"
 tempfile = "3"
 
