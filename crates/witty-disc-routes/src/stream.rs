@@ -218,6 +218,18 @@ pub(crate) async fn for_presentation(
     let Some(media) = p.media.as_ref().filter(|m| m.kind == "clip") else {
         return Ok(None);
     };
+    // A title's stream is the whole title, on the title's own clock: the player goes to the scene inside it, and can
+    // go back before it. (A menu's clip begins where the disc says, and the player plays it from there.)
+    let whole;
+    let media = if p.kind == "title" && media.start_sec > 0.0 {
+        whole = Media {
+            start_sec: 0.0,
+            ..media.clone()
+        };
+        &whole
+    } else {
+        media
+    };
     if let Some(have) = reuse(e, &media.token) {
         return Ok(Some(have));
     }
