@@ -593,7 +593,7 @@ fn an_answer_names_its_chapters_as_the_contract_does() {
 #[test]
 fn an_open_request_reads_every_field_the_contract_names() {
     let doc: serde_json::Value = serde_json::from_str(CONTRACT).unwrap();
-    let body = r#"{"start":{"mode":"title","ttn":2,"chapter":3},"menuLanguage":"nl","audioLanguage":"en","subtitleLanguage":"de","wide":false,"angle":2,"ignoreLocks":true,"parental":3}"#;
+    let body = r#"{"start":{"mode":"title","ttn":2,"chapter":3},"menuLanguage":"nl","audioLanguage":"en","subtitleLanguage":"de","wide":false,"angle":2,"ignoreLocks":true,"hdr":"keep","parental":3}"#;
     let v: serde_json::Value = serde_json::from_str(body).unwrap();
     keys_in(&doc, "OpenRequest", &v);
     let names: Vec<&String> = doc["components"]["schemas"]["OpenRequest"]["properties"]
@@ -607,7 +607,7 @@ fn an_open_request_reads_every_field_the_contract_names() {
         "the body names every field"
     );
     let r: crate::OpenRequest = serde_json::from_str(body).unwrap();
-    assert!(r.ignore_locks && r.wide == Some(false) && r.angle == 2);
+    assert!(r.ignore_locks && r.wide == Some(false) && r.angle == 2 && r.hdr == "keep");
     let r: crate::OpenRequest = serde_json::from_str("{}").unwrap();
     assert!(!r.ignore_locks, "locks are obeyed unless turned off");
 }
