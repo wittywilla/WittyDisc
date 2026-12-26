@@ -167,7 +167,12 @@ impl Watch {
             // First seen: only what the disc's menus chose is new.
             _ if self.presses > 1 => {
                 let audio = pick(&t.audio, now.1);
-                if self.kept.audio.as_ref().is_none_or(|k| k.language != audio.language) {
+                if self
+                    .kept
+                    .audio
+                    .as_ref()
+                    .is_none_or(|k| k.language != audio.language)
+                {
                     self.kept.audio = Some(audio);
                 }
                 if now.2 >= 0 {
@@ -186,7 +191,11 @@ pub(crate) async fn load(cx: &Cx, item: &str, person: Option<&str>) -> Choice {
         Ok(v) => serde_json::from_value(v.value).unwrap_or_default(),
         Err(p) => {
             if p.status != 404 {
-                witty::log("warn", "disc", &format!("a disc's choices couldn't be read: {p}"));
+                witty::log(
+                    "warn",
+                    "disc",
+                    &format!("a disc's choices couldn't be read: {p}"),
+                );
             }
             Choice::default()
         }
@@ -198,9 +207,17 @@ pub(crate) async fn save(cx: &Cx, item: &str, person: Option<&str>, c: &Choice) 
     let value = serde_json::to_value(c).unwrap_or_default();
     if let Err(p) = cx
         .host_as_module()
-        .put_store(&key(item, person), &PutStoreParams::default(), &StorePut { value })
+        .put_store(
+            &key(item, person),
+            &PutStoreParams::default(),
+            &StorePut { value },
+        )
         .await
     {
-        witty::log("warn", "disc", &format!("a disc's choices couldn't be kept: {p}"));
+        witty::log(
+            "warn",
+            "disc",
+            &format!("a disc's choices couldn't be kept: {p}"),
+        );
     }
 }

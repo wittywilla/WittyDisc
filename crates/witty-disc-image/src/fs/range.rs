@@ -9,6 +9,7 @@
 //! never asked for. Nothing can be listed, so a sheet's file whose name differs only in letter case
 //! is found only if the source finds it.
 
+pub use super::{AHEAD_AFTER, AHEAD_MOST, ReadAhead};
 use super::{Entry, Fs, Meta, ReadAt, Src};
 use std::{
     collections::HashMap,
@@ -16,7 +17,6 @@ use std::{
     path::{Component, Path, PathBuf},
     sync::{Arc, Mutex},
 };
-pub use witty_isofs::{AHEAD_AFTER, AHEAD_MOST, ReadAhead};
 
 /// The most bytes one answer of the host holds.
 pub const RANGE_PART: u64 = 1 << 20;
@@ -238,6 +238,13 @@ impl ReadAt for RangeFile {
             let part = self.src.read_range(&self.path, at, len as u64)?;
             Ok(part.bytes)
         });
+        if done > 0 {
+            // The reader streams now: the blocks from its start are no use, and would only be held.
+            self.blocks
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clear();
+        }
         if done == want {
             return Ok(done);
         }

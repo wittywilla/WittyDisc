@@ -5,7 +5,10 @@
 //! gives it the files of a library item, the command line and the tests give it the disk
 //! ([`StdFs`]), and a player may give it a drive.
 
+mod ahead;
 pub mod range;
+
+pub use ahead::{AHEAD_AFTER, AHEAD_MOST, ReadAhead};
 
 use std::{
     fs::File,

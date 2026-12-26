@@ -103,11 +103,40 @@ pub async fn host_disc(
 pub fn is_ours(it: &host::Item, module: &str, kinds: &[&str]) -> bool {
     let player = format!("/play/disc/{module}/");
     kinds.contains(&it.kind.as_str())
-        || it.module_kind.as_deref().is_some_and(|k| kinds.contains(&k))
+        || it
+            .module_kind
+            .as_deref()
+            .is_some_and(|k| kinds.contains(&k))
         || it
             .play_route
             .as_deref()
             .is_some_and(|r| !module.is_empty() && r.starts_with(&player))
+}
+
+/// Whether an item is a disc nobody has taken yet, of the shape `kinds` play. A scan lists a disc the server
+/// names itself before it asks the modules about it, so for a moment the item has no module and no route to a
+/// player: it opens anyway, and the engine says what is wrong if the files aren't a disc.
+pub fn not_yet_taken(it: &host::Item, kinds: &[&str]) -> bool {
+    if it.module.is_some() || it.module_kind.is_some() || it.play_route.is_some() {
+        return false;
+    }
+    let dvd = kinds.iter().any(|k| k.starts_with("dvd"));
+    let bluray = kinds.iter().any(|k| k.starts_with("bluray"));
+    let image = |p: &str| {
+        let p = p.to_ascii_lowercase();
+        [".iso", ".img", ".udf"].iter().any(|e| p.ends_with(e))
+    };
+    if let [only] = it.files.as_slice()
+        && image(file_path(only))
+    {
+        return dvd || bluray;
+    }
+    it.files.iter().any(|f| {
+        file_path(f).split('/').any(|part| {
+            (dvd && part.eq_ignore_ascii_case("VIDEO_TS"))
+                || (bluray && part.eq_ignore_ascii_case("BDMV"))
+        })
+    })
 }
 
 /// [`host_disc`], with the files made into a disc by `open` when the module gives one.
@@ -122,7 +151,7 @@ pub(crate) async fn open_disc(
         .get_item(item, &host::GetItemParams::default())
         .await
         .map_err(lost_item)?;
-    if !is_ours(&it, module, kinds) {
+    if !is_ours(&it, module, kinds) && !not_yet_taken(&it, kinds) {
         return Err(Problem::new(
             400,
             "DISC400",
@@ -169,5 +198,47 @@ mod lost_item_tests {
             let e = lost_item(Problem::new(status, "WM3005", "Not ready", ""));
             assert_eq!((e.status, e.code.as_str()), (status, "WM3005"));
         }
+    }
+}
+
+#[cfg(test)]
+mod not_yet_taken_tests {
+    use super::*;
+
+    fn item(files: &[&str]) -> host::Item {
+        host::Item {
+            kind: "movie".into(),
+            files: files
+                .iter()
+                .map(|p| host::ItemFile {
+                    path: (*p).into(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_disc_listed_before_it_was_recognised_opens() {
+        let dvd = &["dvd-iso", "dvd-folder"];
+        let bluray = &["bluray-iso", "bluray-folder"];
+        let folder = item(&["BDMV/index.bdmv", "BDMV/STREAM/00001.m2ts"]);
+        assert!(not_yet_taken(&folder, bluray));
+        assert!(!not_yet_taken(&folder, dvd));
+        assert!(not_yet_taken(&item(&["VIDEO_TS/VIDEO_TS.IFO"]), dvd));
+        assert!(not_yet_taken(&item(&["A Disc.ISO"]), bluray));
+        assert!(!not_yet_taken(&item(&["A Film.mkv"]), bluray));
+    }
+
+    #[test]
+    fn a_disc_another_player_has_stays_theirs() {
+        let kinds = &["bluray-folder"];
+        let mut theirs = item(&["BDMV/index.bdmv"]);
+        theirs.play_route = Some("/play/disc/another/1".into());
+        assert!(!not_yet_taken(&theirs, kinds));
+        theirs.play_route = None;
+        theirs.module = Some("another".into());
+        assert!(!not_yet_taken(&theirs, kinds));
     }
 }

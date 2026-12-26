@@ -39,7 +39,7 @@ pub use dialogs::{
     disc_play_query, disc_settings, manifest_fragment, names_key, play_query, say_content,
     settings_key,
 };
-pub use files::{HostFiles, host_disc, is_ours};
+pub use files::{HostFiles, host_disc, is_ours, not_yet_taken};
 pub use manager::{Discs, Limits};
 pub use memory::memory_prefix;
 pub use stream::{Picture, Started, Stream, StreamOptions, Streamer, put_seconds, transcode};

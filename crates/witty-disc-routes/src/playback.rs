@@ -270,12 +270,17 @@ async fn titles(cfg: Config, cx: Cx, q: Value) -> Result<Titles, Problem> {
         .titles
         .into_iter()
         .map(|mut t| {
-            if let Some(name) = own.titles.get(&t.n.to_string()).filter(|s| !s.trim().is_empty()) {
+            if let Some(name) = own
+                .titles
+                .get(&t.n.to_string())
+                .filter(|s| !s.trim().is_empty())
+            {
                 t.name = name.trim().to_owned();
                 t.name_from = "person".into();
             }
-            let picture = (t.chapters > 0 && !matches!(t.class.as_str(), "menu" | "decoy" | "stub"))
-                .then(|| picture_address(cfg.module, &ask.item, t.n, 1));
+            let picture = (t.chapters > 0
+                && !matches!(t.class.as_str(), "menu" | "decoy" | "stub"))
+            .then(|| picture_address(cfg.module, &ask.item, t.n, 1));
             let scenes = starts
                 .as_ref()
                 .filter(|(n, _, _)| *n == t.n)
@@ -288,7 +293,11 @@ async fn titles(cfg: Config, cx: Cx, q: Value) -> Result<Titles, Problem> {
                             .map(|_| picture_address(cfg.module, &ask.item, *n, chapter))
                     })
                 });
-            Title { info: t, picture, scenes }
+            Title {
+                info: t,
+                picture,
+                scenes,
+            }
         })
         .collect();
     Ok(Titles {

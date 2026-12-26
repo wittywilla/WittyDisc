@@ -5,6 +5,7 @@ What changed in WittyDisc, newest first. What changed before it had a repository
 
 ## Unreleased
 
+- **A disc opens as soon as a scan lists it.** It was refused once ("Another player plays it") in the moment before the server had asked the modules about it.
 - **A player can offer Skip on a Java disc's opening clips.** `bdj.skip` names the key that asks the disc to pass a short clip, where the disc's rules allow one.
 - **A scene picture made again shows at once.** Browsers ask each time and are told when what they hold is still right.
 - **A scene opens at its place.** A film is streamed whole, and the player goes to the scene inside it; you can also go back before it.
