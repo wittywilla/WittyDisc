@@ -103,7 +103,10 @@ pub async fn host_disc(
 pub fn is_ours(it: &host::Item, module: &str, kinds: &[&str]) -> bool {
     let player = format!("/play/disc/{module}/");
     kinds.contains(&it.kind.as_str())
-        || it.module_kind.as_deref().is_some_and(|k| kinds.contains(&k))
+        || it
+            .module_kind
+            .as_deref()
+            .is_some_and(|k| kinds.contains(&k))
         || it
             .play_route
             .as_deref()

@@ -242,9 +242,10 @@ async fn child() {
     let module = Module::new()
         .routes(router)
         .event(witty::events::USER_LIMITS_CHANGED, limits);
-    let _ = witty_disc_routes::playback::playback(module, &config(), witty_disc_routes::playback::DVD)
-        .run()
-        .await;
+    let _ =
+        witty_disc_routes::playback::playback(module, &config(), witty_disc_routes::playback::DVD)
+            .run()
+            .await;
 }
 
 /// Every route of the module, as the manifest's routes document says them.
@@ -342,8 +343,12 @@ fn start_with(more: impl FnOnce(Options) -> Options) -> (tempfile::TempDir, Witt
         "extends": {"scan": {"process": "main", "identify": true, "libraryKinds": ["discs"],
                              "itemKinds": ["movie", "show"]}}});
     let manifest = merged(manifest, manifest_fragment("views", &["disc"]));
-    let manifest = merged(manifest, witty_disc_routes::playback::manifest_fragment(witty_disc_routes::playback::DVD));
-    witty_disc_routes::playback::write_contract(dir.path(), witty_disc_routes::playback::DVD).unwrap();
+    let manifest = merged(
+        manifest,
+        witty_disc_routes::playback::manifest_fragment(witty_disc_routes::playback::DVD),
+    );
+    witty_disc_routes::playback::write_contract(dir.path(), witty_disc_routes::playback::DVD)
+        .unwrap();
     for (name, text) in [
         ("witty.json", manifest.to_string()),
         ("api.json", routes.to_string()),
@@ -937,7 +942,11 @@ async fn a_movie_or_a_series_is_the_items_kind_and_a_refused_kind_keeps_the_word
     for chosen_by_admin in [false, true] {
         let (_d, h) = start_with(|o| {
             let o = o.identified(&["7"]);
-            if chosen_by_admin { o.admin_kind("7") } else { o }
+            if chosen_by_admin {
+                o.admin_kind("7")
+            } else {
+                o
+            }
         });
         let b = json!({"content": "tv", "playMode": "", "insertFx": ""});
         let r = put(&h, &admin(), "/dialogs/disc-settings/7", b).await;
@@ -1135,7 +1144,11 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
         200
     );
     let t1 = c
-        .call_feature("disc.playback.dvd", "titles", &json!({"item": "7", "ttn": 0}))
+        .call_feature(
+            "disc.playback.dvd",
+            "titles",
+            &json!({"item": "7", "ttn": 0}),
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -1148,7 +1161,11 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
         ])
     );
     let e = c
-        .call_feature("disc.playback.dvd", "titles", &json!({"item": "7", "ttn": 9}))
+        .call_feature(
+            "disc.playback.dvd",
+            "titles",
+            &json!({"item": "7", "ttn": 9}),
+        )
         .await
         .unwrap_err();
     assert_eq!(e.status, 404);
@@ -1170,7 +1187,11 @@ async fn another_module_lists_a_discs_titles_and_streams_one_through_disc_playba
     assert_eq!(s["durationSec"], t["titles"][0]["durationSec"]);
     // No such title, not a disc, and a copy-protected disc are each refused.
     let e = c
-        .call_feature("disc.playback.dvd", "stream", &json!({"item": "7", "ttn": 9}))
+        .call_feature(
+            "disc.playback.dvd",
+            "stream",
+            &json!({"item": "7", "ttn": 9}),
+        )
         .await
         .unwrap_err();
     assert_eq!(e.status, 404);
@@ -1195,7 +1216,10 @@ async fn every_example_of_disc_playback_is_answered_as_its_contract_says() {
     let (_dir, h) = start();
     let uses = ["features.use".to_owned()];
     let c = h.client_with(Some(&sam()), &uses);
-    let contract: Value = serde_json::from_str(&witty_disc_routes::playback::contract(witty_disc_routes::playback::DVD)).unwrap();
+    let contract: Value = serde_json::from_str(&witty_disc_routes::playback::contract(
+        witty_disc_routes::playback::DVD,
+    ))
+    .unwrap();
     let mut n = 0;
     for call in contract["calls"].as_array().unwrap() {
         for e in call["examples"].as_array().unwrap() {

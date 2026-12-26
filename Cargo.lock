@@ -2089,6 +2089,7 @@ dependencies = [
  "cap",
  "serde",
  "thiserror 2.0.21",
+ "witty-disc-image",
 ]
 
 [[package]]
