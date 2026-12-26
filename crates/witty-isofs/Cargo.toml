@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 serde.workspace = true
 thiserror.workspace = true
+witty-disc-image = { path = "../witty-disc-image" }
 
 [dev-dependencies]
 # Counts the bytes the hostile image tests allocate (tests/hostile_memory.rs).
