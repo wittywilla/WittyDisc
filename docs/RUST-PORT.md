@@ -88,7 +88,7 @@ of progress at most once a second and at least every 20 seconds, and a cancelled
 
 ## Windows handoff
 
-- Build and test: `cargo test --workspace` in `D:\WittyDev\Github\WittyDisc` (`ssh windows-pc`); CI runs it on
+- Build and test: `cargo test --workspace` on a Windows PC; CI runs it on
   Windows too. `witty-disc-fs` reads files with `seek_read` there.
 - Not tried on Windows yet: opening a drive's device (`\\.\D:`) with `open_path`, which needs sector-aligned reads;
   WittyMediaPlayer's session owns that test.
