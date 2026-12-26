@@ -71,6 +71,11 @@ pub struct BdjView {
     /// The applications take a pointer, so a tap on the picture goes to them (action `pointer`).
     #[serde(skip_serializing_if = "is_false")]
     pub pointer: bool,
+    /// While a short clip plays (a warning, a studio's logo): the key that asks the disc to pass it, where the disc's
+    /// rules allow one, `next` or `menu`. The player may offer it as "Skip" (action `key`); the applications decide
+    /// what it does. Empty is none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub skip: String,
 }
 
 /// What a disc's Java applications did since a player last asked.

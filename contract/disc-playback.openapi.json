@@ -1035,6 +1035,13 @@
               },
               "pointer": {
                 "type": "boolean"
+              },
+              "skip": {
+                "enum": [
+                  "next",
+                  "menu"
+                ],
+                "description": "While a short clip plays: the key (action key) that asks the disc to pass it, where the disc's rules allow one."
               }
             }
           },
